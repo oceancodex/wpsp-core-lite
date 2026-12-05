@@ -360,16 +360,65 @@ class Funcs extends BaseInstances {
 	}
 
 	public function _getAllFilesInFolder($path) {
-		$finder = new \Symfony\Component\Finder\Finder();
-		$finder->files()->in($path);
-		foreach ($finder as $file) {
+		$files = [];
+
+		// Bản LITE không có symfony/finder → duyệt bằng SPL.
+		foreach ($this->_splFilesInDir($path) as [$file, $relativePath, $relativePathname]) {
 			$files[] = [
-				'name_without_extension' => $file->getFilenameWithoutExtension(),
+				'name_without_extension' => pathinfo($file->getFilename(), PATHINFO_FILENAME),
 				'real_path'              => $file->getRealPath(),
-				'relative_path'          => preg_replace('/\\\/iu', '/', $file->getRelativePathname()),
+				'relative_path'          => str_replace('\\', '/', $relativePathname),
 			];
 		}
-		return $files ?? [];
+
+		return $files;
+	}
+
+	/**
+	 * Duyệt đệ quy các FILE trong thư mục bằng SPL (thay cho Symfony Finder ở bản CORE).
+	 *
+	 * @param string          $path
+	 * @param int|string|null $depth Độ sâu tối đa: 0 = chỉ file nằm trực tiếp trong $path. Hỗ trợ dạng '<= 1' như Finder.
+	 *
+	 * @return \Generator<array{0: \SplFileInfo, 1: string, 2: string}> [file, thư mục cha tương đối, đường dẫn tương đối]
+	 */
+	protected function _splFilesInDir($path, $depth = null): \Generator {
+		$realPath = is_string($path) ? realpath($path) : false;
+
+		if ($realPath === false || !is_dir($realPath)) {
+			return;
+		}
+
+		try {
+			$iterator = new \RecursiveIteratorIterator(
+				new \RecursiveDirectoryIterator($realPath, \FilesystemIterator::SKIP_DOTS),
+				\RecursiveIteratorIterator::LEAVES_ONLY
+			);
+
+			if ($depth !== null) {
+				$maxDepth = is_numeric($depth) ? (int)$depth : $this->_parseDepthString($depth);
+				if ($maxDepth !== null) {
+					$iterator->setMaxDepth($maxDepth);
+				}
+			}
+
+			$baseLength = strlen($realPath) + 1;
+
+			foreach ($iterator as $file) {
+				/** @var \SplFileInfo $file */
+				if (!$file->isFile()) {
+					continue;
+				}
+
+				$relativePathname = substr($file->getPathname(), $baseLength);
+				$relativePath     = dirname($relativePathname);
+
+				yield [$file, $relativePath === '.' ? '' : $relativePath, $relativePathname];
+			}
+		}
+		catch (\Throwable $e) {
+			return;
+		}
 	}
 
 	public function _getDBTablePrefix($withWpdbPrefix = true) {
@@ -563,20 +612,10 @@ class Funcs extends BaseInstances {
 			return [];
 		}
 
-		$finder = new \Symfony\Component\Finder\Finder();
-
-		// 2. Cấu hình tìm kiếm FILE
-		$finder->files()->in($path);
-
-		// 3. Tùy chỉnh độ sâu
-		if ($depth !== null) {
-			$finder->depth($depth);
-		}
-
 		$files = [];
 
-		// 4. Lặp qua các file và thu thập tối đa thông tin
-		foreach ($finder as $file) {
+		// 2. Duyệt FILE bằng SPL (bản LITE không có symfony/finder), giới hạn độ sâu nếu có.
+		foreach ($this->_splFilesInDir($path, $depth) as [$file, $relativePath, $relativePathname]) {
 			try {
 				$absolutePath = $file->getRealPath();
 
@@ -586,12 +625,12 @@ class Funcs extends BaseInstances {
 
 				$files[] = [
 					// Thông tin định danh & Đường dẫn
-					'name'              => $file->getFilename(),                 // Tên file kèm đuôi (vd: "index.php")
-					'filename_no_ext'   => $file->getFilenameWithoutExtension(), // Tên file không kèm đuôi (vd: "index")
-					'extension'         => $file->getExtension(),                 // Đuôi file (vd: "php")
-					'absolute_path'     => $absolutePath,                         // Đường dẫn tuyệt đối
-					'relative_path'     => $file->getRelativePath(),              // Thư mục cha tương đối (vd: "SubDir")
-					'relative_pathname' => $file->getRelativePathname(),          // Đường dẫn tương đối đầy đủ (vd: "SubDir/index.php")
+					'name'              => $file->getFilename(),                                     // Tên file kèm đuôi (vd: "index.php")
+					'filename_no_ext'   => pathinfo($file->getFilename(), PATHINFO_FILENAME),        // Tên file không kèm đuôi (vd: "index")
+					'extension'         => $file->getExtension(),                                     // Đuôi file (vd: "php")
+					'absolute_path'     => $absolutePath,                                             // Đường dẫn tuyệt đối
+					'relative_path'     => $relativePath,                                             // Thư mục cha tương đối (vd: "SubDir")
+					'relative_pathname' => $relativePathname,                                         // Đường dẫn tương đối đầy đủ (vd: "SubDir/index.php")
 
 					// Thuộc tính vật lý
 					'size_bytes'        => $file->getSize(),                      // Dung lượng (Bytes)
@@ -622,13 +661,28 @@ class Funcs extends BaseInstances {
 	}
 
 	public function _getArrItemByKeyDots($array, $key) {
-		try {
-			$configs = new \Dflydev\DotAccessData\Data($array);
-			return $configs->get($key) ?? null;
-		}
-		catch (\Throwable $e) {
+		// Bản LITE không có dflydev/dot-access-data → tự duyệt theo dấu chấm ("a.b.c").
+		if (!is_array($array)) {
 			return null;
 		}
+
+		if ($key === null || $key === '') {
+			return $array;
+		}
+
+		if (array_key_exists($key, $array)) {
+			return $array[$key];
+		}
+
+		$value = $array;
+		foreach (explode('.', (string)$key) as $segment) {
+			if (!is_array($value) || !array_key_exists($segment, $value)) {
+				return null;
+			}
+			$value = $value[$segment];
+		}
+
+		return $value;
 	}
 
 	public function _getArrItemByKeyValue($arr, $key, $value = null, $operator = 'equals', $single = true) {
@@ -837,7 +891,9 @@ class Funcs extends BaseInstances {
 			$result = env($var, $default) ?? $default;
 		}
 		elseif (function_exists('getenv')) {
-			$result = getenv($var) ?? $default;
+			// getenv() trả false (không phải null) khi biến không tồn tại.
+			$result = getenv($var);
+			$result = $result === false ? $default : $result;
 		}
 		else {
 			$result = $default;
@@ -1148,10 +1204,13 @@ class Funcs extends BaseInstances {
 	public function _config($key = null, $default = null) {
 		try {
 			$config = $this->_app('config');
-			return $config->get($key);
+			if (!$config) {
+				return $default;
+			}
+			return $key === null ? $config->all() : $config->get($key, $default);
 		}
 		catch (\Throwable $e) {
-			return null;
+			return $default;
 		}
 	}
 
@@ -1166,7 +1225,12 @@ class Funcs extends BaseInstances {
 
 	public function _notice($message = '', $type = 'info', $echo = false, $wrap = false, $class = null, $dismiss = true) {
 		global $notice;
-		$notice = '<div class="notice ' . $class . ' notice-' . $type . ' is-dismissible"><p>' . $message . '</p></div>';
+		// $type và $class đi vào thuộc tính class="" → chỉ giữ ký tự hợp lệ cho class HTML.
+		// $message được phép chứa HTML (do code gọi tự tạo), nơi gọi phải escape dữ liệu người dùng.
+		$type    = preg_replace('/[^A-Za-z0-9_-]/', '', (string)$type) ?: 'info';
+		$class   = trim(preg_replace('/[^A-Za-z0-9_\s-]/', '', (string)$class));
+		$dismiss = $dismiss ? ' is-dismissible' : '';
+		$notice  = '<div class="notice ' . $class . ' notice-' . $type . $dismiss . '"><p>' . $message . '</p></div>';
 		if ($wrap) {
 			$notice = '<div class="wrap">' . $notice . '</div>';
 		}
@@ -1185,11 +1249,38 @@ class Funcs extends BaseInstances {
 		];
 	}
 
+	/**
+	 * Dispatch event: _event($event, $payload = [], $halt = false).
+	 *
+	 * - Có event dispatcher (Illuminate) → $dispatcher->dispatch(...), trả về kết quả của listeners.
+	 * - Không có dispatcher (bản LITE) → event dạng chuỗi được chuyển thành do_action($event, ...$payload).
+	 * - Tương thích kiểu gọi cũ: _event([$event, $payload]).
+	 */
 	public function _event(...$args) {
-		/** @var \Illuminate\Events\Dispatcher $dispatcher */
-		$dispatcher = $this->_app('events')->dispatcher();
-		$dispatcher->dispatch($args);
-		return $dispatcher;
+		if (count($args) === 1 && is_array($args[0]) && $args[0] !== [] && array_is_list($args[0])) {
+			$args = $args[0];
+		}
+
+		$event   = $args[0] ?? null;
+		$payload = $args[1] ?? [];
+		$halt    = (bool)($args[2] ?? false);
+
+		if ($event === null || $event === '') {
+			return null;
+		}
+
+		/** @var \Illuminate\Events\Dispatcher|null $dispatcher */
+		$dispatcher = $this->_app('events');
+
+		if (is_object($dispatcher) && method_exists($dispatcher, 'dispatch')) {
+			return $dispatcher->dispatch($event, $payload, $halt);
+		}
+
+		if (is_string($event) && function_exists('do_action')) {
+			do_action($event, ...array_values((array)$payload));
+		}
+
+		return null;
 	}
 
 	/*
@@ -1775,8 +1866,12 @@ class Funcs extends BaseInstances {
 
 	public function _dateDiffForHumans($dateString, $format = 'H:i:s - d/m/Y') {
 		try {
-			// Thử sử dụng Carbon trước
-			return Carbon::createFromFormat($format, $dateString, $this->_config('app.timezone'))
+			// Thử sử dụng Carbon trước (bản LITE có thể không có Carbon → dùng nhánh PHP thuần).
+			if (!class_exists(\Carbon\Carbon::class)) {
+				throw new \RuntimeException('Carbon is not available.');
+			}
+
+			return \Carbon\Carbon::createFromFormat($format, $dateString, $this->_config('app.timezone'))
 				->locale($this->_config('app.locale'))
 				->diffForHumans();
 		}
