@@ -1,6 +1,6 @@
 <?php
 
-namespace WPSPCORELITE\App\WordPress\MetaBoxes;
+namespace WPSPCORELITE\App\WordPress\Actions;
 
 use WPSPCORELITE\BaseInstances;
 
