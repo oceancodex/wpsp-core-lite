@@ -20,6 +20,7 @@ abstract class WPSP extends BaseInstances {
 	 */
 
 	public function setApplication($basePath, $handleRequest = true) {
+		$this->noticeCoreMismatch();
 		$this->buildApplication($basePath);
 
 		$this->setPaths();
@@ -51,6 +52,24 @@ abstract class WPSP extends BaseInstances {
 		$this->application = WPSPLiteApplication::configure($basePath)
 			->withProviders($this->getCustomProviders())
 			->withCommands($this->getCustomCommands());
+	}
+
+	/**
+	 * Plugin này require wpsp-core, nhưng một plugin khác trên website đã nạp core-lite trước. Tên class là toàn cục,
+	 * nên plugin này đang chạy trên core-lite: báo cho quản trị viên biết thay vì để tính năng Laravel lỗi khó hiểu.
+	 */
+	private function noticeCoreMismatch(): void {
+		$vendor = $this->mainPath . '/vendor/oceancodex';
+		if (!is_dir($vendor . '/wpsp-core') || is_dir($vendor . '/wpsp-core-lite')) return;
+
+		add_action('admin_notices', function() {
+			if (!current_user_can('activate_plugins')) return;
+
+			echo '<div class="notice notice-warning"><p>' . sprintf(
+				esc_html('Plugin "%s" requires wpsp-core, but another active plugin loaded wpsp-core-lite first, so it is running on wpsp-core-lite. Switch the other plugin to wpsp-core as well to use Laravel features.'),
+				esc_html(basename($this->mainPath))
+			) . '</p></div>';
+		});
 	}
 
 	/*

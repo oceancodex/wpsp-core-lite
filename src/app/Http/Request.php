@@ -509,13 +509,20 @@ class Request implements ArrayAccess, JsonSerializable, Stringable {
 		return $this;
 	}
 
-	/** Thư mục cài app ("" khi ở root), có cộng X-Forwarded-Prefix từ proxy tin cậy. */
+	/**
+	 * Phần đầu của URL ứng với file PHP đang chạy, giống Laravel:
+	 * "/wp-admin/admin.php" trong trang quản trị, "" ở front page, "/blog" khi site nằm trong thư mục con.
+	 */
 	public function getBaseUrl(): string {
 		return $this->getTrustedPrefix() . $this->getBaseUrlReal();
 	}
 
+	/** Như getBaseUrl() nhưng bỏ tên file: "/wp-admin" trong trang quản trị. */
 	public function getBasePath(): string {
-		return $this->getBaseUrl();
+		$base   = $this->getBaseUrl();
+		$script = basename((string)$this->server->get('SCRIPT_FILENAME', $this->getScriptName()));
+		if ($base !== '' && basename($base) === $script) $base = str_replace('\\', '/', dirname($base));
+		return rtrim($base, '/');
 	}
 
 	protected function getBaseUrlReal(): string {
@@ -532,22 +539,20 @@ class Request implements ArrayAccess, JsonSerializable, Stringable {
 	}
 
 	protected function prepareBaseUrl(): string {
-		$uri = $this->requestUriPath();
-
-		// WordPress: dùng đường dẫn của site (option "home", không qua filter để tránh prefix ngôn ngữ...).
-		if (function_exists('get_option') || function_exists('home_url')) {
-			$home = function_exists('get_option') ? (string)get_option('home') : (string)home_url('/');
-			$dir  = rtrim((string)parse_url($home, PHP_URL_PATH), '/');
-			return $dir !== '' && static::pathStartsWith($uri, $dir) ? $dir : '';
-		}
-
+		$uri    = $this->requestUriPath();
 		$script = str_replace('\\', '/', $this->getScriptName());
-		if ($script === '') return '';
-		if (static::pathStartsWith($uri, $script)) return $script;   // /index.php/foo
+		if ($script === '' || preg_match('#^/[\t\n\r]*+[/\\\\]#', $uri)) return '';   // "//host" do client gửi
 
-		$dir = dirname($script);
-		$dir = in_array($dir, ['.', '/', '\\'], true) ? '' : rtrim($dir, '/');
-		return $dir !== '' && static::pathStartsWith($uri, $dir) ? $dir : '';
+		if (($prefix = static::matchPathPrefix($uri, $script)) !== null) return $prefix;   // /wp-admin/admin.php, /index.php/foo
+
+		$dir = rtrim(str_replace('\\', '/', dirname($script)), '/.');
+		return $dir === '' ? '' : (static::matchPathPrefix($uri, $dir) ?? '');
+	}
+
+	/** Phần đầu của $path (giữ nguyên dạng %XX) khớp với $prefix chưa mã hoá, hoặc null. */
+	protected static function matchPathPrefix(string $path, string $prefix): ?string {
+		if (!static::pathStartsWith(rawurldecode($path), $prefix)) return null;
+		return preg_match('#^(?:%[0-9A-Fa-f]{2}|.){' . strlen($prefix) . '}#s', $path, $m) ? $m[0] : null;
 	}
 
 	protected static function pathStartsWith(string $path, string $prefix): bool {

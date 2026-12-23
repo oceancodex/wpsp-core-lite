@@ -24,9 +24,8 @@ class Factory {
 	/**
 	 * Thêm rule riêng: extend('phone_vn', fn($attribute, $value, $parameters) => bool, 'Số điện thoại không hợp lệ.')
 	 */
-	public function extend(string $rule, callable $callback, string $message = 'The :attribute field is invalid.'): static {
+	public function extend(string $rule, callable $callback, string $message = 'The :attribute field is invalid.'): void {
 		$this->extensions[strtolower($rule)] = [$callback, $message];
-		return $this;
 	}
 
 }

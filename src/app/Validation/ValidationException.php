@@ -9,9 +9,17 @@ class ValidationException extends \RuntimeException {
 
 	public int $status = 422;
 
-	public function __construct(protected array $errors, protected array $data = []) {
-		$all = array_merge(...array_values($errors ?: [['The given data was invalid.']]));
-		parent::__construct((string)($all[0] ?? 'The given data was invalid.'), 422);
+	public function __construct(protected array $errors) {
+		parent::__construct(static::summarize($errors), 422);
+	}
+
+	/** Lỗi đầu tiên, kèm số lỗi còn lại: "The login field is required. (and 1 more error)". */
+	protected static function summarize(array $errors): string {
+		$all     = array_merge(...array_values($errors ?: [[]]));
+		$message = (string)(array_shift($all) ?? 'The given data was invalid.');
+		$count   = count($all);
+
+		return $count ? $message . " (and $count more " . ($count === 1 ? 'error' : 'errors') . ')' : $message;
 	}
 
 	/**
@@ -24,10 +32,6 @@ class ValidationException extends \RuntimeException {
 	/** @return array<string, string[]> */
 	public function errors(): array {
 		return $this->errors;
-	}
-
-	public function data(): array {
-		return $this->data;
 	}
 
 }

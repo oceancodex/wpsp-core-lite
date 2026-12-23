@@ -2,6 +2,8 @@
 
 namespace WPSPCORELITE\App\Validation;
 
+use WPSPCORELITE\App\Support\MessageBag;
+
 /**
  * Validator PHP thuần, cú pháp rule giống Laravel: 'required|email|max:100' hoặc ['required', 'regex:/a|b/', fn(...) => ...].
  *
@@ -15,7 +17,7 @@ namespace WPSPCORELITE\App\Validation;
  * Closure rule: function($attribute, $value, $fail) { if (...) $fail('Thông báo lỗi'); }
  *
  * Hỗ trợ trường lồng nhau và wildcard: 'settings.logo', 'items.*.name'.
- * Rule không tồn tại → ném InvalidArgumentException, không âm thầm bỏ qua.
+ * Rule không tồn tại → ném BadMethodCallException (giống Laravel), không âm thầm bỏ qua.
  */
 class Validator {
 
@@ -91,24 +93,15 @@ class Validator {
 		return !$this->passes();
 	}
 
-	/** @return array<string, string[]> */
-	public function errors(): array {
+	public function errors(): MessageBag {
 		$this->passes();
-		return $this->errors;
-	}
-
-	public function first(?string $attribute = null): ?string {
-		$errors = $this->errors();
-		if ($attribute !== null) {
-			return $errors[$attribute][0] ?? null;
-		}
-		return $errors ? reset($errors)[0] : null;
+		return new MessageBag($this->errors);
 	}
 
 	/** @throws ValidationException */
 	public function validate(): array {
 		if ($this->fails()) {
-			throw new ValidationException($this->errors, $this->data);
+			throw ValidationException::withMessages($this->errors);
 		}
 		return $this->validated;
 	}
@@ -232,7 +225,7 @@ class Validator {
 			'ends_with'      => is_string($value) && (bool)array_filter($parameters, fn($suffix) => str_ends_with($value, $suffix)),
 			'unique'         => is_scalar($value) && $this->countRows($value, $attribute, $parameters) === 0,
 			'exists'         => is_scalar($value) && $this->countRows($value, $attribute, array_slice($parameters, 0, 2)) > 0,
-			default          => throw new \InvalidArgumentException('Validation rule [' . $name . '] does not exist.'),
+			default          => throw new \BadMethodCallException('Validation rule [' . $name . '] does not exist.'),
 		};
 
 		// Chuỗi đếm theo ký tự, mảng đếm theo phần tử → thêm đơn vị vào thông báo mặc định.
@@ -313,7 +306,7 @@ class Validator {
 	}
 
 	protected function replace(string $message, string $attribute, array $parameters): string {
-		$label   = $this->attributes[$attribute] ?? $this->attributes[$this->wildcard($attribute)] ?? str_replace(['_', '.'], ' ', $attribute);
+		$label   = $this->attributes[$attribute] ?? $this->attributes[$this->wildcard($attribute)] ?? str_replace('_', ' ', $attribute);
 		$replace = [':attribute' => $label, ':values' => implode(', ', $parameters)];
 
 		foreach (array_values($parameters) as $i => $parameter) {

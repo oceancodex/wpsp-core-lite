@@ -336,8 +336,11 @@ abstract class BaseRewriteFrontPage extends BaseInstances {
 //					$callback = $this->prepareCallbackFunction($this->callback_function, $path, $fullPath);
 //					$this->resolveAndCall($callback);
 					// Dùng đúng đường dẫn đã khớp ở trên: tham số cuối (vd: {token}) không được dính query string.
-					$callback = $this->prepareCallbackFunction($this->callback_function, $path, $fullPath, $this, [], $requestPath);
-					$this->resolveAndCall($callback, [], true, $this->callback_function);
+					$method = $this->callback_function ?? '__instanceConstruct';
+					if (method_exists($this, $method)) {
+						$callback = $this->prepareCallbackFunction($method, $path, $fullPath, $this, [], $requestPath);
+						$this->resolveAndCall($callback, [], true, $method);
+					}
 				}, 9999999999);
 			}
 		}
@@ -362,9 +365,10 @@ abstract class BaseRewriteFrontPage extends BaseInstances {
 	 * Route tự bắt query string (có "\?" hoặc nhóm tên "queries") thì so với URL đầy đủ trước.
 	 */
 	protected function requestPathCandidates(string $fullPath, string $requestUri): array {
-		$path       = explode('?', $requestUri, 2)[0];
+		[$path, $query] = array_pad(explode('?', $requestUri, 2), 2, null);
+
 		$candidates = [$path, rtrim($path, '/')];
-		$full       = [$requestUri];
+		$full       = [$requestUri, rtrim($path, '/') . ($query === null ? '' : '?' . $query)];
 
 		$capturesQuery = str_contains($fullPath, '\\?') || str_contains($fullPath, '(?P<queries>');
 

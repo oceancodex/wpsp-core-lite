@@ -267,7 +267,7 @@ class Application extends Container {
 			'rate.limiter' => [RateLimiter::class],
 			'gate'         => [Gate::class],
 			'auth'         => [AuthManager::class],
-			'validation'   => [ValidationFactory::class],
+			'validation'   => [ValidationFactory::class, 'validator'],
 			'commands'    => [Commands::class],
 		];
 

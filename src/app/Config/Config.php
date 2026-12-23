@@ -8,12 +8,10 @@
 
 namespace WPSPCORELITE\App\Config;
 
-use Noodlehaus\AbstractConfig;
-use Noodlehaus\Config as NoodlehausConfig;
 use WPSPCORELITE\BaseInstances;
 
 /**
- * Wrapper cho hassankhan/config, dùng như config repository của Laravel.
+ * Đọc thư mục config của plugin, dùng như config repository của Laravel.
  *
  *   // AppServiceProvider
  *   $this->app->instance('config', Config::instance());
@@ -27,11 +25,11 @@ use WPSPCORELITE\BaseInstances;
  *   config/app.php            → app.*
  *   config/services/mail.php  → services.mail.*
  *
- * Hỗ trợ .php, .json, .ini, .xml, .yml/.yaml (yaml cần symfony/yaml).
+ * Hỗ trợ .php, .json, .ini. Muốn dùng .xml, .yml/.yaml: composer require hassankhan/config (yaml cần thêm symfony/yaml).
  */
 class Config extends BaseInstances implements \ArrayAccess {
 
-	/** @var AbstractConfig|null */
+	/** @var Repository|null */
 	protected $repository = null;
 
 	/** @var string[] */
@@ -171,7 +169,7 @@ class Config extends BaseInstances implements \ArrayAccess {
 	 */
 	public function loadFile($file, $key = null) {
 		$key  = $key ?: pathinfo($file, PATHINFO_FILENAME);
-		$data = NoodlehausConfig::load($file)->all();
+		$data = $this->readFile($file);
 
 		$current = $this->get($key);
 		$this->set($key, is_array($current) ? array_replace_recursive($current, $data) : $data);
@@ -204,9 +202,9 @@ class Config extends BaseInstances implements \ArrayAccess {
 	}
 
 	/**
-	 * Repository gốc của hassankhan/config (dot-notation get/set/has/merge).
+	 * Nơi chứa dữ liệu đã gom từ các file config.
 	 *
-	 * @return AbstractConfig
+	 * @return Repository
 	 */
 	public function repository() {
 		if ($this->repository) return $this->repository;
@@ -217,9 +215,7 @@ class Config extends BaseInstances implements \ArrayAccess {
 			$items = array_replace_recursive($items, $this->loadDirectory($path));
 		}
 
-		// Constructor của Noodlehaus\Config nhận đường dẫn file, không nhận mảng data,
-		// nên dùng AbstractConfig (có get/set/has dot-notation) để chứa dữ liệu đã gom.
-		$this->repository = new class($items) extends AbstractConfig {};
+		$this->repository = new Repository($items);
 
 		return $this->repository;
 	}
@@ -289,11 +285,29 @@ class Config extends BaseInstances implements \ArrayAccess {
 		ksort($files, SORT_NATURAL);
 
 		foreach ($files as $key => $file) {
-			$data = NoodlehausConfig::load($file)->all();
-			$this->setNested($items, $key, $data);
+			$this->setNested($items, $key, $this->readFile($file));
 		}
 
 		return $items;
+	}
+
+	/** Đọc 1 file config thành mảng. */
+	protected function readFile($file): array {
+		switch (strtolower(pathinfo($file, PATHINFO_EXTENSION))) {
+			case 'php':
+				$data = (static fn() => require func_get_arg(0))($file);
+				return (array)($data instanceof \Closure ? $data() : $data);
+			case 'json':
+				return (array)json_decode((string)file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+			case 'ini':
+				return parse_ini_file($file, true) ?: [];
+		}
+
+		if (!class_exists(\Noodlehaus\Config::class)) {
+			throw new \RuntimeException('Config file [' . basename($file) . '] requires "composer require hassankhan/config".');
+		}
+
+		return \Noodlehaus\Config::load($file)->all();
 	}
 
 	protected function setNested(array &$array, $key, $value) {

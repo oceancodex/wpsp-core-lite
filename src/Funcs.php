@@ -1199,16 +1199,18 @@ class Funcs extends BaseInstances {
 		}
 
 		try {
-			// Nếu bắt buộc dùng WordPress hoặc không tồn tại Laravel Translator
-			if ($forceWordPress || !class_exists('Illuminate\Translation\Translator')) {
-				foreach ($replaces as $find => $replace) {
-					$string = str_replace($find, $replace, $string);
-				}
-				return __($string, $this->_getTextDomain());
-			}
+			$translation = $forceWordPress ? null : $this->_app('translator');
 
-			/** @var \Illuminate\Translation\Translator $translation */
-			$translation = $this->_app('translator');
+			// Bắt buộc dùng WordPress hoặc plugin không có "translator" riêng
+			if (!$translation) {
+				$translated = __($string, $this->_getTextDomain());
+				foreach ($replaces as $find => $replace) {
+					// "Chào :name" + ['name' => ...] như Laravel; không có ":" thì thay đúng chuỗi truyền vào.
+					$search = str_contains($translated, ':' . $find) ? ':' . $find : $find;
+					$translated = str_replace($search, (string)$replace, $translated);
+				}
+				return $translated;
+			}
 
 			// Kiểm tra key tồn tại, nếu không dùng bản fallback
 			if ($translation->has($string)) {
