@@ -5,6 +5,7 @@ namespace WPSPCORELITE\App\Routes;
 use WPSPCORELITE\App\Http\Exceptions\ThrottleRequestsException;
 use WPSPCORELITE\App\Http\Middleware\ThrottleRequests;
 use WPSPCORELITE\App\Http\Request;
+use WPSPCORELITE\App\Validation\ValidationException;
 
 /**
  * RouteTrait — bản LITE.
@@ -1269,9 +1270,9 @@ trait RouteTrait {
 	 *
 	 * $class có thể là instance hoặc tên class (tự khởi tạo qua container).
 	 */
-	protected function prepareCallbackFunction($method, $path, $fullPath, $class = null, $args = []): \Closure {
-		return function(...$wpParams) use ($method, $path, $fullPath, $class, $args) {
-			$requestPath = $this->request->getRequestUri();
+	protected function prepareCallbackFunction($method, $path, $fullPath, $class = null, $args = [], $requestPath = null): \Closure {
+		return function(...$wpParams) use ($method, $path, $fullPath, $class, $args, $requestPath) {
+			$requestPath = $requestPath ?? $this->request->getRequestUri();
 
 			// Nếu truyền tên class thay vì instance, tự khởi tạo class với DI.
 			$targetInstance = $class;
@@ -1543,6 +1544,19 @@ trait RouteTrait {
 		// 1) Request
 		$request = $this->resolveRequestForType($className);
 		if ($request !== null) {
+			// Route khớp → FormRequest kiểm tra quyền và dữ liệu trước khi action chạy.
+			if ($sources !== null && $request instanceof \WPSPCORELITE\App\Http\FormRequest) {
+				try {
+					$request->validateResolved();
+				}
+				catch (ValidationException $e) {
+					$this->respondValidationFailure($e);
+				}
+				catch (\WPSPCORELITE\App\Auth\Access\AuthorizationException $e) {
+					$this->abortWithStatus(esc_html($e->getMessage()), 403, '403 - Forbidden');
+				}
+			}
+
 			if ($isConstruct) {
 				$this->assignConstructProperty($name, $request, $className);
 			}
@@ -1941,7 +1955,12 @@ trait RouteTrait {
 
 		$this->authorizeControllerAction($callback, $callParams);
 
-		return $this->callWithContainer($callback, $this->paramsForContainerCall($callback, $callParams));
+		try {
+			return $this->callWithContainer($callback, $this->paramsForContainerCall($callback, $callParams));
+		}
+		catch (ValidationException $e) {
+			$this->respondValidationFailure($e);
+		}
 	}
 
 	/**
@@ -2307,12 +2326,29 @@ trait RouteTrait {
 	}
 
 	/**
-	 * Lite không có ORM → không có model binding.
+	 * Model binding cho model của Lite (OptionModel, UserModel): lấy ID từ tham số cùng tên rồi gọi $className::find().
 	 *
-	 * @return array{0: bool, 1: mixed} Luôn [false, null].
+	 * Không tìm thấy: param cho phép null → null, ngược lại → 404.
+	 *
+	 * @return array{0: bool, 1: mixed} [là model?, giá trị binding].
 	 */
 	protected function resolveModelParam(\ReflectionParameter $param, string $className, array $sources): array {
-		return [false, null];
+		if (
+			!is_subclass_of($className, \WPSPCORELITE\App\Database\OptionModel::class)
+			&& !is_a($className, \WPSPCORELITE\App\Database\UserModel::class, true)
+		) {
+			return [false, null];
+		}
+
+		$name = $param->getName();
+		$id   = $sources['named'][$name] ?? $sources['query'][$name] ?? $sources['post'][$name] ?? null;
+		$model = is_scalar($id) && $id !== '' ? $className::find($id) : null;
+
+		if (!$model && !$param->allowsNull()) {
+			$this->abortWithStatus('Không tìm thấy dữ liệu.', 404, '404 - Not Found');
+		}
+
+		return [true, $model];
 	}
 
 	/**
@@ -2438,6 +2474,23 @@ trait RouteTrait {
 		}
 
 		$this->abortWithStatus($this->safeErrorMessage($e), 500, '500 - Internal Server Error');
+	}
+
+	/**
+	 * Dữ liệu không hợp lệ → 422: JSON có 'errors' nếu client muốn JSON, ngược lại trang lỗi có nút quay lại.
+	 */
+	protected function respondValidationFailure(ValidationException $e): never {
+		if ($this->funcs->_wantsJson()) {
+			wp_send_json($this->funcs->_response(false, null, $e->getMessage()) + ['errors' => $e->errors()], $e->status);
+		}
+
+		$items = array_map(fn($message) => '<li>' . esc_html($message) . '</li>', array_merge(...array_values($e->errors())));
+
+		wp_die('<h1>Dữ liệu không hợp lệ</h1><ul>' . implode('', $items) . '</ul>', 'Dữ liệu không hợp lệ', [
+			'back_link' => true,
+			'response'  => $e->status,
+		]);
+		exit;
 	}
 
 	/**

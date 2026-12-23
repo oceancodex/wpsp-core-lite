@@ -9,6 +9,7 @@
 namespace WPSPCORELITE\App;
 
 use WPSPCORELITE\App\Auth\Access\Gate;
+use WPSPCORELITE\App\Auth\AuthManager;
 use WPSPCORELITE\App\Cache\Cache as CacheCore;
 use WPSPCORELITE\App\Cache\CacheManager;
 use WPSPCORELITE\App\Cache\Contracts\Factory as CacheFactory;
@@ -20,6 +21,7 @@ use WPSPCORELITE\App\Config\Repository as ConfigRepository;
 use WPSPCORELITE\App\Filesystem\Filesystem;
 use WPSPCORELITE\App\Http\Request as WPSPCORELITE_Request;
 use WPSPCORELITE\App\Support\Facades\Facade;
+use WPSPCORELITE\App\Validation\Factory as ValidationFactory;
 
 /**
  * Application - mô phỏng Illuminate\Foundation\Application bằng PHP thuần.
@@ -219,6 +221,12 @@ class Application extends Container {
 			return $app->createGate();
 		});
 
+		// Đăng nhập bằng tài khoản WordPress.
+		$this->singleton('auth', fn() => new AuthManager());
+
+		// Validator PHP thuần: $request->validate(), FormRequest, Funcs::validate().
+		$this->singleton('validation', fn() => new ValidationFactory());
+
 		$this->singleton('commands', function($app) {
 			return new Commands($app);
 		});
@@ -258,6 +266,8 @@ class Application extends Container {
 			'cache.store'  => [CacheRepository::class, CacheRepositoryContract::class],
 			'rate.limiter' => [RateLimiter::class],
 			'gate'         => [Gate::class],
+			'auth'         => [AuthManager::class],
+			'validation'   => [ValidationFactory::class],
 			'commands'    => [Commands::class],
 		];
 

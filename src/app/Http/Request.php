@@ -13,6 +13,7 @@ use ReflectionMethod;
 use RuntimeException;
 use Stringable;
 use Throwable;
+use WPSPCORELITE\App\Container;
 
 /**
  * Standalone HTTP Request mirroring the public API of Illuminate\Http\Request
@@ -1739,6 +1740,17 @@ class Request implements ArrayAccess, JsonSerializable, Stringable {
 	public function setRouteResolver(Closure $callback): static {
 		$this->routeResolver = $callback;
 		return $this;
+	}
+
+	/**
+	 * Kiểm tra dữ liệu của request, trả về các trường hợp lệ.
+	 *
+	 *     $data = $request->validate(['email' => 'required|email'], ['email.required' => 'Hãy nhập email.']);
+	 *
+	 * @throws \WPSPCORELITE\App\Validation\ValidationException
+	 */
+	public function validate(array $rules, array $messages = [], array $attributes = []): array {
+		return Container::getInstance()->make('validation')->validate($this->all(), $rules, $messages, $attributes);
 	}
 
 	/** Unique hash for route + IP. */

@@ -910,14 +910,21 @@ class Funcs extends BaseInstances {
 
 	public function _auth($guard = null) {
 
-		/** @var \Illuminate\Support\Facades\Auth $auth */
-		$auth = $this->_app('auth');
+		/** @var \WPSPCORELITE\App\Auth\AuthManager $auth */
+		$auth = $this->_app('auth') ?? new \WPSPCORELITE\App\Auth\AuthManager();
 
 		if ($guard && $guard !== 'web') {
 			$auth->shouldUse($guard);
 		}
 
 		return $auth;
+	}
+
+	/**
+	 * Kiểm tra dữ liệu, trả về các trường hợp lệ. Sai → ném ValidationException.
+	 */
+	public function _validate($data, $rules, $messages = [], $customAttributes = []) {
+		return ($this->_app('validation') ?? new \WPSPCORELITE\App\Validation\Factory())->validate((array)$data, $rules, $messages, $customAttributes);
 	}
 
 	public function _view($viewName = null, $data = [], $mergeData = [], $instance = false) {
@@ -1675,6 +1682,9 @@ class Funcs extends BaseInstances {
 			else {
 				$left  = '^' . preg_quote($home, '#') . '/+(?:index\.php/)?';
 				$right = '(?=/?(?:$|[?&\#]))';
+
+				// "$" ở cuối route nghĩa là hết đường dẫn, không phải hết cả query string.
+				$pattern = preg_replace('#(?<!\\\\)\$$#', '', $pattern);
 			}
 
 			if (@preg_match('#' . $left . '(?:' . $pattern . ')' . $right . '#iu', (string)$requestUri)) {
