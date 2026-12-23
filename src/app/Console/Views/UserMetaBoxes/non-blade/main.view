@@ -1,15 +1,13 @@
-<?php
-if (isset($requestParams['{{ id }}-tab']) && $requestParams['{{ id }}-tab'] == 'tab-2') {
-	$title = $funcs->_trans('Tab 2', null, true);
-	$view  = $funcs->_getResourcesPath('/views/user-meta-boxes/{{ id }}/tab-2.php');
-}
-else {
-	$title = $funcs->_trans('Tab 1', null, true);
-	$view  = $funcs->_getResourcesPath('/views/user-meta-boxes/{{ id }}/tab-1.php');
-}
-$navigation = $funcs->_getResourcesPath('/views/user-meta-boxes/{{ id }}/navigation.php');
+<?php $this->extends('user-meta-boxes.layout'); ?>
 
-include $funcs->_getResourcesPath('/views/user-meta-boxes/header.php');
-include $view;
-include $funcs->_getResourcesPath('/views/user-meta-boxes/footer.php');
-?>
+<?php $this->section('after-meta-box-header'); ?>
+    <?php echo $this->include('user-meta-boxes.{{ id }}.navigation'); ?>
+<?php $this->endSection(); ?>
+
+<?php $this->section('content'); ?>
+    <?php if (isset($requestParams['{{ id }}-tab']) && $requestParams['{{ id }}-tab'] == 'tab-2'): ?>
+        <?php echo $this->include('user-meta-boxes.{{ id }}.tab-2'); ?>
+    <?php else: ?>
+        <?php echo $this->include('user-meta-boxes.{{ id }}.tab-1'); ?>
+    <?php endif; ?>
+<?php $this->endSection(); ?>

@@ -57,7 +57,7 @@ class MakeCustomizeCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath               = $mainPath . '/app/WordPress/Customizers/' . $className . '/' . $className . '.php';
-		$exampleControlViewPath  = $mainPath . '/resources/views/customizers/' . $className . '/controls/example-control.blade.php';
+		$exampleControlViewPath  = $mainPath . '/resources/views/customizers/' . $className . '/controls/example-control' . $this->viewExtension();
 		$exampleControlClassPath = $mainPath . '/app/WordPress/Customizers/' . $className . '/Controls/ExampleControl.php';
 
 		if (File::exists($classPath)) {
@@ -71,7 +71,7 @@ class MakeCustomizeCommand extends Command {
 		 * ---
 		 */
 		if ($createView) {
-			$controlView  = File::get(__DIR__ . '/../Views/Customizers/control.view');
+			$controlView  = $this->getViewStub('Customizers', 'control.view');
 			$controlView = str_replace(
 				['{{ class_name }}', '{{ name }}'],
 				[$className, $name],

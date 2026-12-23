@@ -45,7 +45,7 @@ class MakeBlockCommand extends Command {
 			}
 
 			// Nếu có câu trả lời, hãy tiếp tục hỏi.
-			$createView = $this->confirm('Do you want to use Blade template engine for render this block?', false);
+			$createView = $this->confirm('Do you want to use a view file for render this block?', false);
 		}
 
 		// Kiểm tra chuỗi hợp lệ.
@@ -55,7 +55,7 @@ class MakeBlockCommand extends Command {
 		$className    = preg_replace('/[^A-Za-z0-9_]/', '_', $name);
 		$blockDirName = $this->slug($name);
 		$createView   = $createView ?? $this->option('view') ?: false;
-		$isBlade      = $createView ? '.blade' : null;
+		$isBlade      = $createView && $this->usesBlade() ? '.blade' : null;
 
 		// Kiểm tra tồn tại.
 		$classPath   = $mainPath . '/app/WordPress/Blocks/' . $className . '.php';
@@ -96,7 +96,7 @@ class MakeBlockCommand extends Command {
 			'editor.scss',
 			'index.js',
 			'render.php',
-			'render.blade.php',
+			...($this->usesBlade() ? ['render.blade.php'] : []),
 			'script.js',
 			'style.scss',
 			'view.js',

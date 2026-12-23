@@ -57,7 +57,7 @@ class MakeShortcodeCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/Shortcodes/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/shortcodes/' . $name . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/shortcodes/' . $name . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Shortcode: "' . $name . '" already exists! Please try again.');
@@ -70,7 +70,7 @@ class MakeShortcodeCommand extends Command {
 		 * ---
 		 */
 		if ($createView) {
-			$view = File::get(__DIR__ . '/../Views/Shortcodes/shortcode.view');
+			$view = $this->getViewStub('Shortcodes', 'shortcode.view');
 			$view = str_replace(
 				['{{ class_name }}', '{{ name }}'],
 				[$className, $name],

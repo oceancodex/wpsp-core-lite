@@ -1,0 +1,7 @@
+<?php $this->extends('rewrite-front-pages.layout.main'); ?>
+
+<?php $this->section('title', '{{ path }}'); ?>
+
+<?php $this->section('content'); ?>
+    Rewrite front page with path: "{{ path }}".
+<?php $this->endSection(); ?>

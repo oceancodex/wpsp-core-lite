@@ -57,7 +57,7 @@ class MakeUserColumnCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/UserColumns/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/user-columns/' . $name . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/user-columns/' . $name . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Comment column: "' . $name . '" already exists! Please try again.');
@@ -76,7 +76,7 @@ class MakeUserColumnCommand extends Command {
 			 * ---
 			 * Create view files.
 			 */
-			$view = File::get(__DIR__ . '/../Views/UserColumns/user-column.view');
+			$view = $this->getViewStub('UserColumns', 'user-column.view');
 			$view = str_replace(
 				['{{ name }}', '{{ class_name }}'],
 				[$name, $className],

@@ -57,7 +57,7 @@ class MakeMetaBoxCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/MetaBoxes/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/meta-boxes/' . $id . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/meta-boxes/' . $id . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Meta box: "' . $id . '" already exists! Please try again.');
@@ -72,7 +72,7 @@ class MakeMetaBoxCommand extends Command {
 		if ($createView) {
 			File::ensureDirectoryExists(dirname($viewPath));
 
-			$view = File::get(__DIR__ . '/../Views/MetaBoxes/meta-box.view');
+			$view = $this->getViewStub('MetaBoxes', 'meta-box.view');
 			$view = str_replace(
 				['{{ id }}', '{{ class_name }}'],
 				[$id, $className],

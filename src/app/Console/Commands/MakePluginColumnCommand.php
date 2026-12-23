@@ -57,7 +57,7 @@ class MakePluginColumnCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/PluginColumns/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/plugin-columns/' . $name . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/plugin-columns/' . $name . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Media column: "' . $name . '" already exists! Please try again.');
@@ -76,7 +76,7 @@ class MakePluginColumnCommand extends Command {
 			 * ---
 			 * Create view files.
 			 */
-			$view = File::get(__DIR__ . '/../Views/PluginColumns/plugin-column.view');
+			$view = $this->getViewStub('PluginColumns', 'plugin-column.view');
 			$view = str_replace(
 				['{{ name }}', '{{ class_name }}'],
 				[$name, $className],

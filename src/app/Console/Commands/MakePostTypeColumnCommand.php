@@ -57,7 +57,7 @@ class MakePostTypeColumnCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/PostTypeColumns/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/post-type-columns/' . $name . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/post-type-columns/' . $name . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Post type column: "' . $name . '" already exists! Please try again.');
@@ -72,7 +72,7 @@ class MakePostTypeColumnCommand extends Command {
 		if ($createView) {
 			File::ensureDirectoryExists(dirname($viewPath));
 
-			$view = File::get(__DIR__ . '/../Views/PostTypeColumns/post-type-column.view');
+			$view = $this->getViewStub('PostTypeColumns', 'post-type-column.view');
 			$view = str_replace(
 				['{{ name }}', '{{ class_name }}'],
 				[$name, $className],

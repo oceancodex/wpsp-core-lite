@@ -1,0 +1,5 @@
+<?php $this->extends('rewrite-front-pages.layout.main-without-skeleton'); ?>
+
+<?php $this->section('content'); ?>
+    Rewrite front page with path: "{{ path }}".
+<?php $this->endSection(); ?>

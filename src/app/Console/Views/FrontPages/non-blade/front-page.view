@@ -1,0 +1,7 @@
+<?php $this->extends('front-pages.layout.main'); ?>
+
+<?php $this->section('title', '{{ path }}'); ?>
+
+<?php $this->section('content'); ?>
+    "{{ path }}" content.
+<?php $this->endSection(); ?>

@@ -63,7 +63,7 @@ class MakeFrontPageCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/FrontPages/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/front-pages/' . $path . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/front-pages/' . $path . $this->viewExtension();
 
 		if (File::exists($classPath) || File::exists($viewPath)) {
 			$this->error('Front page: "' . $path . '" already exists! Please try again.');
@@ -78,7 +78,7 @@ class MakeFrontPageCommand extends Command {
 		if ($createView) {
 			File::ensureDirectoryExists(dirname($viewPath));
 
-			$view = File::get(__DIR__ . '/../Views/FrontPages/front-page.view');
+			$view = $this->getViewStub('FrontPages', 'front-page.view');
 			$view = str_replace(
 				['{{ class_name }}', '{{ path }}', '{{ method }}'],
 				[$className, $path, $method],

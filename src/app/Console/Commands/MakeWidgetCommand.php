@@ -57,8 +57,8 @@ class MakeWidgetCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath      = $mainPath . '/app/WordPress/Widgets/' . $className . '.php';
-		$formViewPath   = $mainPath . '/resources/views/widgets/' . $id_base . '/form.blade.php';
-		$widgetViewPath = $mainPath . '/resources/views/widgets/' . $id_base . '/widget.blade.php';
+		$formViewPath   = $mainPath . '/resources/views/widgets/' . $id_base . '/form' . $this->viewExtension();
+		$widgetViewPath = $mainPath . '/resources/views/widgets/' . $id_base . '/widget' . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Widget: "' . $id_base . '" already exists! Please try again.');
@@ -71,14 +71,14 @@ class MakeWidgetCommand extends Command {
 		 * ---
 		 */
 		if ($createView) {
-			$formView = File::get(__DIR__ . '/../Views/Widgets/form.view');
+			$formView = $this->getViewStub('Widgets', 'form.view');
 			$formView = str_replace(
 				['{{ class_name }}', '{{ id_base }}'],
 				[$className, $id_base],
 				$formView
 			);
 
-			$widgetView = File::get(__DIR__ . '/../Views/Widgets/widget.view');
+			$widgetView = $this->getViewStub('Widgets', 'widget.view');
 			$widgetView = str_replace(
 				['{{ class_name }}', '{{ id_base }}'],
 				[$className, $id_base],

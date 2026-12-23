@@ -50,6 +50,31 @@ trait CommandsTrait {
 	 *
 	 */
 
+	/**
+	 * Mặc định view là PHP thuần (.php).\
+	 * Chỉ khi container có bind "view" (vd: BladeOne) thì mới tạo view Blade (.blade.php).
+	 */
+	public function usesBlade() {
+		return (bool)$this->funcs->_getApplication()?->bound('view');
+	}
+
+	public function viewExtension() {
+		return $this->usesBlade() ? '.blade.php' : '.php';
+	}
+
+	/**
+	 * Lấy nội dung view mẫu trong /Console/Views/, ưu tiên bản "non-blade" khi dùng PHP thuần.
+	 */
+	public function getViewStub($group, $file) {
+		$dir      = __DIR__ . '/../Views/' . $group;
+		$nonBlade = $dir . '/non-blade/' . $file;
+		return File::get(!$this->usesBlade() && is_file($nonBlade) ? $nonBlade : $dir . '/' . $file);
+	}
+
+	/*
+	 *
+	 */
+
 	public function getRouteContent($routeName) {
 		return File::get($this->funcs->mainPath . '/routes/' . $routeName . '.php');
 	}

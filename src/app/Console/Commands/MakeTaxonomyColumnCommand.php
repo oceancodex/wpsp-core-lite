@@ -57,7 +57,7 @@ class MakeTaxonomyColumnCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/TaxonomyColumns/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/taxonomy-columns/' . $name . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/taxonomy-columns/' . $name . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Taxonomy column: "' . $name . '" already exists! Please try again.');
@@ -76,7 +76,7 @@ class MakeTaxonomyColumnCommand extends Command {
 			 * ---
 			 * Create view files.
 			 */
-			$view = File::get(__DIR__ . '/../Views/TaxonomyColumns/taxonomy-column.view');
+			$view = $this->getViewStub('TaxonomyColumns', 'taxonomy-column.view');
 			$view = str_replace(
 				['{{ name }}', '{{ class_name }}'],
 				[$name, $className],

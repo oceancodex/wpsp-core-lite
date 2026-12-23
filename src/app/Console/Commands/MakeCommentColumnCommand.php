@@ -57,7 +57,7 @@ class MakeCommentColumnCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/CommentColumns/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/comment-columns/' . $name . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/comment-columns/' . $name . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Comment column: "' . $name . '" already exists! Please try again.');
@@ -76,7 +76,7 @@ class MakeCommentColumnCommand extends Command {
 			 * ---
 			 * Create view files.
 			 */
-			$view = File::get(__DIR__ . '/../Views/CommentColumns/comment-column.view');
+			$view = $this->getViewStub('CommentColumns', 'comment-column.view');
 			$view = str_replace(
 				['{{ name }}', '{{ class_name }}'],
 				[$name, $className],

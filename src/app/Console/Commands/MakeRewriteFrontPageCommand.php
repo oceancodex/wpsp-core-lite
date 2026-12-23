@@ -66,7 +66,7 @@ class MakeRewriteFrontPageCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/RewriteFrontPages/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/rewrite-front-pages/' . $path . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/rewrite-front-pages/' . $path . $this->viewExtension();
 
 		if (File::exists($classPath) || File::exists($viewPath)) {
 			$this->error('Rewrite front page: "' . $path . '" already exists! Please try again.');
@@ -96,10 +96,10 @@ class MakeRewriteFrontPageCommand extends Command {
 		 * ---
 		 */
 		$viewStubPath = $useTemplate
-			? __DIR__ . '/../Views/RewriteFrontPages/rewrite-front-page.view'
-			: __DIR__ . '/../Views/RewriteFrontPages/rewrite-front-page-no-template.view';
+			? 'rewrite-front-page.view'
+			: 'rewrite-front-page-no-template.view';
 
-		$view = File::get($viewStubPath);
+		$view = $this->getViewStub('RewriteFrontPages', $viewStubPath);
 		$view = str_replace(
 			['{{ class_name }}', '{{ path }}', '{{ method }}', '{{ post_type }}', '{{ page_slug }}', '{{ use_template }}'],
 			[$className, $path, $method, $rewritePagePostType, $rewritePageSlug, $useTemplate ? 'true' : 'false'],

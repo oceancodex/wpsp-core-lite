@@ -59,7 +59,7 @@ use WPSPCORELITE\App\Routes\RouteRegexParser;
  *
  * @method static mixed app($abstract, array $parameters = [])
  * @method static mixed env(string $var, bool $addPrefix = false, $default = null)
- * @method static \Illuminate\View\View|string|null view($viewName = null, array $data = [], array $mergeData = [], bool $instance = false)
+ * @method static \WPSPCORELITE\App\View\View|\WPSPCORELITE\App\View\Factory view($viewName = null, array $data = [], array $mergeData = [], bool $instance = false)
  *
  * @method static void debug($message = '', bool $print = false, bool $varDump = false)
  * @method static \Fruitcake\LaravelDebugbar\LaravelDebugbar|mixed|null debugBar()
@@ -125,6 +125,9 @@ class Funcs extends BaseInstances {
 	public $WPSPClass;
 	public $routeMapClass;
 	public $routeManagerClass;
+
+	/** @var \WPSPCORELITE\App\View\Factory|null */
+	protected $phpViewFactory = null;
 
 	/*
 	 *
@@ -918,19 +921,31 @@ class Funcs extends BaseInstances {
 	}
 
 	public function _view($viewName = null, $data = [], $mergeData = [], $instance = false) {
-		/** @var \Illuminate\View\Factory $view */
-		$view = $this->_app('view');
+		// Mặc định dùng view PHP thuần. Nếu container có bind "view" (vd: BladeOne) thì dùng engine đó.
+		$view = $this->_app('view') ?? $this->_phpViewFactory();
+
+		if (!$viewName) {
+			return $view;
+		}
 
 		try {
-			if (!$viewName && $instance) {
-				return $view ?? null;
-			}
-
-			return $view?->make($viewName, $data, $mergeData);
+			return $view->make($viewName, $data, $mergeData);
 		}
 		catch (\Throwable $e) {
-			return '<div class="wrap"><div class="notice notice-error"><p>' . $e->getMessage() . '</p></div></div>';
+			// Trả về đối tượng view để nơi gọi vẫn dùng được ->with() và ->render().
+			return $this->_phpViewFactory()->raw(
+				'<div class="wrap"><div class="notice notice-error"><p>' . esc_html($e->getMessage()) . '</p></div></div>'
+			);
 		}
+	}
+
+	/**
+	 * Bộ render view bằng PHP thuần, tìm view trong /resources/views/.
+	 *
+	 * @return \WPSPCORELITE\App\View\Factory
+	 */
+	public function _phpViewFactory() {
+		return $this->phpViewFactory ??= new \WPSPCORELITE\App\View\Factory($this->_getResourcesPath('/views'), $this);
 	}
 
 	public function _viewInject($views, $data) {

@@ -57,7 +57,7 @@ class MakeMediaColumnCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath = $mainPath . '/app/WordPress/MediaColumns/' . $className . '.php';
-		$viewPath  = $mainPath . '/resources/views/media-columns/' . $name . '.blade.php';
+		$viewPath  = $mainPath . '/resources/views/media-columns/' . $name . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Media column: "' . $name . '" already exists! Please try again.');
@@ -76,7 +76,7 @@ class MakeMediaColumnCommand extends Command {
 			 * ---
 			 * Create view files.
 			 */
-			$view = File::get(__DIR__ . '/../Views/MediaColumns/media-column.view');
+			$view = $this->getViewStub('MediaColumns', 'media-column.view');
 			$view = str_replace(
 				['{{ name }}', '{{ class_name }}'],
 				[$name, $className],

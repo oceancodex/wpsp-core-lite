@@ -57,7 +57,7 @@ class MakeDashboardWidgetCommand extends Command {
 
 		// Kiểm tra tồn tại.
 		$classPath      = $mainPath . '/app/WordPress/DashboardWidgets/' . $className . '.php';
-		$widgetViewPath = $mainPath . '/resources/views/dashboard-widgets/' . $widget_id . '.blade.php';
+		$widgetViewPath = $mainPath . '/resources/views/dashboard-widgets/' . $widget_id . $this->viewExtension();
 
 		if (File::exists($classPath)) {
 			$this->error('Widget: "' . $widget_id . '" already exists! Please try again.');
@@ -70,7 +70,7 @@ class MakeDashboardWidgetCommand extends Command {
 		 * ---
 		 */
 		if ($createView) {
-			$widgetView = File::get(__DIR__ . '/../Views/DashboardWidgets/dashboard-widget.view');
+			$widgetView = $this->getViewStub('DashboardWidgets', 'dashboard-widget.view');
 			$widgetView = str_replace(
 				['{{ class_name }}', '{{ widget_id }}'],
 				[$className, $widget_id],
