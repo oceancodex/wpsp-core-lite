@@ -2433,7 +2433,7 @@ trait RouteTrait {
 	protected function abortWithStatus(string $message, int $status, string $title, array $headers = []): void {
 		if ($this->funcs->_wantsJson()) {
 			$this->sendHeaders($headers);
-			wp_send_json($this->funcs->_response(false, $message, $status), $status);
+			wp_send_json($this->funcs->_response(false, null, $message), $status);
 			exit;
 		}
 
