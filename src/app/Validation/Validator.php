@@ -12,7 +12,9 @@ use WPSPCORELITE\App\Support\MessageBag;
  *   string, integer, numeric, boolean, array, accepted, date, json, email, url, ip, uuid
  *   min, max, size, between, digits, digits_between, in, not_in, same, different, confirmed
  *   regex, not_regex, alpha, alpha_num, alpha_dash, starts_with, ends_with
- *   unique:table,column[,ignoreId[,idColumn]], exists:table,column   (tên bảng viết không có prefix của WordPress)
+ *   unique:wp.table,column[,ignoreId[,idColumn]], exists:wp.table,column   (tên bảng viết không có prefix của WordPress)
+ *   "wp." là tên connection của WordPress trong config/database.php của wpsp. Ở Lite có thể bỏ, nhưng giữ lại thì
+ *   rule chạy nguyên vẹn trên wpsp-core.
  *
  * Closure rule: function($attribute, $value, $fail) { if (...) $fail('Thông báo lỗi'); }
  *
@@ -256,7 +258,7 @@ class Validator {
 	protected function countRows($value, string $attribute, array $parameters): int {
 		global $wpdb;
 
-		$table    = $parameters[0] ?? '';
+		$table    = preg_replace('/^wp\./', '', $parameters[0] ?? '');
 		$column   = $parameters[1] ?? $attribute;
 		$ignore   = $parameters[2] ?? null;
 		$idColumn = $parameters[3] ?? 'id';
