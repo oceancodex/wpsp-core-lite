@@ -1193,10 +1193,11 @@ class Funcs extends BaseInstances {
 
 	public function _trans($string, $replaces = [], $forceWordPress = false) {
 		// Nếu $replaces được truyền vào là true (để tương thích ngược với cách gọi cũ)
-		if ($forceWordPress || is_bool($replaces)) {
+		if (is_bool($replaces)) {
 			$forceWordPress = true;
 			$replaces       = [];
 		}
+		$replaces ??= [];
 
 		try {
 			$translation = $forceWordPress ? null : $this->_app('translator');
