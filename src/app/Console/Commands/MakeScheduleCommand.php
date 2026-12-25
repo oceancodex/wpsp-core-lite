@@ -12,7 +12,7 @@ class MakeScheduleCommand extends Command {
 
 	protected $signature = 'make:schedule
         {hook? : The hook name of the schedule.}
-        {--type= : The type of the schedule (wpsp | wordpress).}
+        {--type= : The type of the schedule (only "wordpress" is supported in WPSP Lite).}
         {interval? : The interval of the schedule.}';
 
 	protected $description = 'Create a new schedule. | Eg: php artisan make:schedule custom_schedule_hook --type=wordpress hourly';
@@ -46,19 +46,22 @@ class MakeScheduleCommand extends Command {
 			}
 
 			// Nếu có câu trả lời, hãy tiếp tục hỏi.
-			$type     = $this->ask('Please enter the type of the schedule (wpsp | wordpress)', 'wordpress');
 			$interval = $this->ask('Please enter the interval of the schedule (everyMinute, hourly, daily, weekly, monthly, yearly,...)', 'everyMinute');
 		}
 
 		// Chuẩn bị thêm các biến để sử dụng.
 		$className = preg_replace('/[^A-Za-z0-9_]/', '_', $hook);
-		$type      = $type ?? $this->option('type') ?: 'wordpress';
+		$type      = $this->option('type') ?: 'wordpress';
 		$interval  = $interval ?? $this->argument('interval') ?: 'everyMinute';
 
-		// Lịch của WordPress cần tên chu kỳ đã đăng ký trong routes/Schedules.php.
-		if ($type !== 'wpsp') {
-			$interval = $this->wordpressInterval($interval);
+		// WPSP Lite không có Schedule của Laravel nên chỉ hỗ trợ lịch của WordPress.
+		if ($type !== 'wordpress') {
+			$this->error('Schedule type: "' . $type . '" is not supported in WPSP Lite. Please use "wordpress".');
+			exit;
 		}
+
+		// Lịch của WordPress cần tên chu kỳ đã đăng ký trong routes/Schedules.php.
+		$interval = $this->wordpressInterval($interval);
 
 		// Kiểm tra chuỗi hợp lệ.
 		$this->validateSlug($hook, 'hook');
@@ -93,7 +96,7 @@ class MakeScheduleCommand extends Command {
 		 * Function.
 		 * ---
 		 */
-		$func = File::get(__DIR__ . '/../Funcs/Schedules/schedule'.($type == 'wpsp' ? '-wpsp' : '').'.func');
+		$func = File::get(__DIR__ . '/../Funcs/Schedules/schedule.func');
 		$func = str_replace(
 			['{{ class_name }}', '{{ hook }}', '{{ interval }}', '{{ type }}'],
 			[$className, $hook, $interval, $type],
