@@ -318,6 +318,11 @@ class CacheManager implements Factory {
 				$options['securityKey'] ??= CachePrefix::base($this->getPrefix($config));
 			}
 
+			if (is_array($options)) {
+				// phpfastcache giữ item trong bộ nhớ và không kiểm tra lại TTL, nên tiến trình chạy lâu đọc phải giá trị cũ.
+				$options['useStaticItemCaching'] ??= false;
+			}
+
 			$pool = \Phpfastcache\CacheManager::getInstance(
 				$driver,
 				$this->phpFastCacheConfig($driver, $options),
