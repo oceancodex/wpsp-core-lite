@@ -236,9 +236,20 @@ abstract class Command {
 		}
 
 		// Inject dependency vào handle() qua container.
-		$result = $this->laravel ? $this->laravel->call([$this, 'handle']) : $this->handle();
+		try {
+			$result = $this->laravel ? $this->laravel->call([$this, 'handle']) : $this->handle();
+		}
+		catch (ManuallyFailedException $e) {
+			$this->error($e->getMessage());
+			return 1;
+		}
 
 		return is_int($result) ? $result : 0;
+	}
+
+	/** Dừng lệnh với thông báo lỗi và mã thoát 1 (giống fail() của Laravel). */
+	public function fail($message = 'Command failed manually.') {
+		throw $message instanceof \Throwable ? $message : new ManuallyFailedException((string)$message);
 	}
 
 	protected function bind(array $tokens) {

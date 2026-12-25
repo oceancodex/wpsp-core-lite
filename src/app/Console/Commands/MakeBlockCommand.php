@@ -41,7 +41,7 @@ class MakeBlockCommand extends Command {
 			// Nếu không có câu trả lời, hãy thoát.
 			if (empty($name)) {
 				$this->error('Missing block name. Please try again.');
-				exit;
+				return 1;
 			}
 
 			// Nếu có câu trả lời, hãy tiếp tục hỏi.
@@ -65,7 +65,7 @@ class MakeBlockCommand extends Command {
 
 		if (File::exists($classPath) || File::exists($viewDirPath)) {
 			$this->error('The block "' . $name . '" already exists! Please try again.');
-			exit;
+			return 1;
 		}
 
 		/**
@@ -163,7 +163,7 @@ class MakeBlockCommand extends Command {
 		// Done.
 		$this->info("Created new block: {$name}");
 
-		exit;
+		return 0;
 	}
 
 }

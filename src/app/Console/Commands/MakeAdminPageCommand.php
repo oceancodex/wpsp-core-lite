@@ -41,7 +41,7 @@ class MakeAdminPageCommand extends Command {
 			// Nếu không có câu trả lời, hãy thoát.
 			if (empty($path)) {
 				$this->error('Missing path for the admin page. Please try again.');
-				exit;
+				return 1;
 			}
 
 			// Nếu có câu trả lời, hãy tiếp tục hỏi.
@@ -65,7 +65,7 @@ class MakeAdminPageCommand extends Command {
 
 		if (File::exists($classPath) || File::exists($viewDirPath)) {
 			$this->error('Admin page: "' . $path . '" already exists! Please try again.');
-			exit;
+			return 1;
 		}
 
 		/**
@@ -156,7 +156,7 @@ class MakeAdminPageCommand extends Command {
 		// Done.
 		$this->info("Created new admin page: {$path}");
 
-		exit;
+		return 0;
 	}
 
 }
