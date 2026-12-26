@@ -212,9 +212,10 @@ class Request implements ArrayAccess, JsonSerializable, Stringable {
 		if (!function_exists('wp_unslash')) return false;
 		if (static::$unslashGlobals !== null) return static::$unslashGlobals;
 
-		// wp_magic_quotes() chạy ngay sau "muplugins_loaded".
-		return function_exists('did_action') && did_action('muplugins_loaded') > 0
-			&& !(function_exists('doing_action') && doing_action('muplugins_loaded'));
+		// wp_magic_quotes() chạy ngay SAU "plugins_loaded" (wp-settings.php), không phải "muplugins_loaded".
+		// Plugin nạp trước lúc đó thì $_GET, $_POST còn nguyên gốc: gỡ slash sẽ làm mất dấu "\" của người dùng.
+		return function_exists('did_action') && did_action('plugins_loaded') > 0
+			&& !(function_exists('doing_action') && doing_action('plugins_loaded'));
 	}
 
 	protected function parseBodyForNonPostMethods(): void {
