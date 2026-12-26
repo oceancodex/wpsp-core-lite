@@ -1601,7 +1601,7 @@ trait RouteTrait {
 					$this->respondValidationFailure($e);
 				}
 				catch (\WPSPCORELITE\App\Auth\Access\AuthorizationException $e) {
-					$this->abortWithStatus(esc_html($e->getMessage()), 403, '403 - Forbidden');
+					$this->abortWithStatus($e->getMessage(), 403, '403 - Forbidden');
 				}
 			}
 
@@ -2445,11 +2445,10 @@ trait RouteTrait {
 	 * Trang lỗi (hoặc JSON) của exception đã chặn route, rồi dừng.
 	 */
 	protected function renderBlockingException(\Throwable $e): void {
-		$status  = $this->getResponseStatusCode($e);
-		$title   = get_status_header_desc($status);
-		$message = $e->getMessage() ?: $title;
+		$status = $this->getResponseStatusCode($e);
+		$title  = get_status_header_desc($status);
 
-		$this->abortWithStatus($this->funcs->_wantsJson() ? $message : esc_html($message), $status, $status . ' - ' . $title);
+		$this->abortWithStatus($e->getMessage() ?: $title, $status, $status . ' - ' . $title);
 	}
 
 	/**
@@ -2557,6 +2556,9 @@ trait RouteTrait {
 	/**
 	 * Dừng request với status code: JSON nếu client muốn JSON, ngược lại wp_die().\
 	 * Luôn dừng hẳn để không có output nào bị nối thêm sau response lỗi.
+	 *
+	 * $message là chữ thường (lý do của Policy, message của exception có thể chứa dữ liệu người dùng nhập):
+	 * trang HTML escape tại đây, JSON giữ nguyên. Nơi gọi không tự escape.
 	 */
 	protected function abortWithStatus(string $message, int $status, string $title, array $headers = []): void {
 		if ($this->funcs->_wantsJson()) {
@@ -2567,7 +2569,7 @@ trait RouteTrait {
 
 		$this->sendHeaders($headers);
 
-		wp_die('<h1>' . $title . '</h1><p>' . $message . '</p>', $title, [
+		wp_die('<h1>' . $title . '</h1><p>' . esc_html($message) . '</p>', $title, [
 			'back_link' => true,
 			'response'  => $status,
 		]);
