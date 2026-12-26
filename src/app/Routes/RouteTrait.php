@@ -2528,6 +2528,13 @@ trait RouteTrait {
 	 */
 
 	/**
+	 * Ghi log lỗi của route mà không dừng request.
+	 */
+	protected function reportException(\Throwable $e): void {
+		error_log('Uncaught ' . $e);
+	}
+
+	/**
 	 * 'throttle:30rpm' mà chưa khai báo RateLimiter::for('30rpm') → giống Laravel, ThrottleRequests hiểu
 	 * thành (int)'30rpm' = 30 / phút. Báo cho dev biết (WP_DEBUG) thay vì im lặng.
 	 */
