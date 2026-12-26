@@ -761,7 +761,7 @@ add_action('admin_post_plugin_unlock_user', function () {
 ## 9. Tính atomic, giới hạn và lưu ý
 
 - **Đếm atomic:** `hit()`, `increment()` và `decrement()` an toàn giữa nhiều request đồng thời trên `transient`, `object` (có Redis/Memcached drop-in) và `file`. Trên `phpfastcache` thì không.
-- **`attempt()` và `tooManyAttempts()` + `hit()`** có một khe nhỏ giữa lúc kiểm tra và lúc tính hit (Laravel cũng vậy): vài request đến đúng cùng lúc có thể vượt giới hạn một chút. Với chống spam hay brute force thì không sao; khi cần chặt tuyệt đối, dùng mẫu ở mục 8.11.
+- **`attempt()` và `tooManyAttempts()` + `hit()`** có một khe nhỏ giữa lúc kiểm tra và lúc tính hit (Laravel cũng vậy): vài request đến đúng cùng lúc có thể vượt giới hạn một chút. Khi cần chặt tuyệt đối, dùng mẫu ở mục 8.11. Middleware `throttle` đã so lại sau khi tính hit nên không có khe này (trừ limiter dùng `->after()`).
 - **Fixed window:** giới hạn 60/phút có thể cho tối đa khoảng 120 request trong 2 giây sát ranh giới hai cửa sổ. Cần mượt hơn thì dùng cửa sổ ngắn hơn, ví dụ `perSecond(1)` thay cho `perMinute(60)`.
 - **IP sau proxy/CDN:** sau Cloudflare hay một reverse proxy, `REMOTE_ADDR` là IP của proxy, nên mọi người dùng sẽ chung một bộ đếm. Hãy lấy IP thật từ header mà proxy của bạn đặt (`CF-Connecting-IP`, `X-Forwarded-For`), **chỉ khi** request thực sự đi qua proxy đó.
 - **Key nên có tiền tố hành động** (`login:`, `otp:`), để hai tính năng không dùng chung bộ đếm.

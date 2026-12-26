@@ -115,8 +115,9 @@ class ThrottleRequests {
 				throw $this->buildException($request, $limit->key, $limit->maxAttempts, $limit->responseCallback);
 			}
 
-			if (!$limit->afterCallback) {
-				$this->limiter->hit($limit->key, $limit->decaySeconds);
+			// Nhiều request đến cùng lúc đều qua được lần kiểm tra ở trên, nên phải so lại với số thứ tự thật mà hit() trả về.
+			if (!$limit->afterCallback && $this->limiter->hit($limit->key, $limit->decaySeconds) > $limit->maxAttempts) {
+				throw $this->buildException($request, $limit->key, $limit->maxAttempts, $limit->responseCallback);
 			}
 		}
 

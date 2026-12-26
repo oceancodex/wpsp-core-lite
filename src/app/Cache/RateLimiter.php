@@ -125,8 +125,9 @@ class RateLimiter {
 
 		$hits = (int) $this->cache->increment($key, $amount);
 
+		// Chỉ đặt lại thời hạn. Laravel ghi lại số 1 ở đây, nên xóa mất lượt mà request khác vừa cộng vào cùng lúc.
 		if (!$added && $hits == 1) {
-			$this->cache->put($key, 1, $decaySeconds);
+			$this->cache->touch($key, $decaySeconds);
 		}
 
 		return $hits;
