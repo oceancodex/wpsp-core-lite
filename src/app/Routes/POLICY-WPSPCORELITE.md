@@ -59,7 +59,8 @@ Khi một route có `can:update,\WP_Post,post`, RouteTrait làm lần lượt:
 | Loại route | Khi bị từ chối |
 | --- | --- |
 | AdminPages | Trang 403 (có lý do khi `WP_DEBUG`) |
-| FrontPages | Gửi response riêng của middleware; không có thì để WordPress xử lý tiếp |
+| FrontPages, RewriteFrontPages | Gửi response riêng của middleware; không có thì trang 403 kèm lý do của Policy; Policy không đưa ra lý do thì để WordPress xử lý tiếp |
+| Apis | Response riêng của middleware; không có thì JSON 403 kèm lý do của Policy; không có lý do thì 401 / 403 mặc định của WordPress |
 | Ajaxs | `wp_send_json` 403 kèm message |
 
 ---
@@ -706,10 +707,12 @@ class PostPolicy {
 Thứ tự xử lý:
 
 1. Middleware nào chặn bằng response riêng (redirect, `WP_HTTP_Response`...) thì response đó được gửi. Redirect về chính URL hiện tại bị bỏ qua để tránh vòng lặp.
-2. Không có response riêng:
+2. Policy từ chối kèm mã HTTP (`Response::denyAsNotFound()`, `Response::denyWithStatus(409, '...')`): mọi loại route trả đúng mã đó kèm message.
+3. Không có response riêng:
    - AdminPages: trang 403 với message.
    - Ajaxs: JSON 403 kèm message.
-   - FrontPages: để WordPress xử lý tiếp.
+   - FrontPages, RewriteFrontPages: Policy có lý do (`Response::deny('...')`) thì trang 403 kèm lý do đó, không thì để WordPress xử lý tiếp.
+   - Apis: Policy có lý do thì JSON 403 kèm lý do đó, không thì 401 (khách) / 403 mặc định của WordPress.
    - Controller middleware: 403 với message, hoặc `This action is unauthorized.`
 
 Message lấy từ `Response::deny('...')` của Policy / define. Không có message thì dùng `defaultDenialResponse()` nếu có đặt, không thì message mặc định. Khi `WP_DEBUG`, message được thay bằng thông tin chẩn đoán.

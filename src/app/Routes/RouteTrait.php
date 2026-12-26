@@ -2,6 +2,7 @@
 
 namespace WPSPCORELITE\App\Routes;
 
+use WPSPCORELITE\App\Auth\Access\AuthorizationException;
 use WPSPCORELITE\App\Http\Exceptions\ThrottleRequestsException;
 use WPSPCORELITE\App\Http\Middleware\ThrottleRequests;
 use WPSPCORELITE\App\Http\Request;
@@ -584,16 +585,27 @@ trait RouteTrait {
 			}
 		}
 
-		[$allowed, $message] = $this->authorizeAbility($ability, $arguments, $request);
+		[$allowed, $message, $status] = $this->authorizeAbility($ability, $arguments, $request);
 
 		if (!$allowed) {
+			// Policy từ chối bằng denyAsNotFound() / denyWithStatus() → trang lỗi mang đúng mã đó thay vì 403.
+			if ($status !== null) {
+				$this->rememberBlockedMiddlewareResponse($request, $this->makeDenialException($status, (string)$message));
+			}
+
+			// Lý do do chính Policy đưa ra, khác với dòng chẩn đoán và message mặc định bên dưới (xem rememberPolicyDenial()).
+			$reason = $message ?: ($this->requestStash($request, $this->authorizationMessageKey())['reason'] ?? null);
+
 			// WP_DEBUG + Gate từ chối mà không có message (thường là Gate không gọi tới Policy):
 			// tự chẩn đoán để biết vì sao (user, đối số, Policy...).
 			if (!$message && defined('WP_DEBUG') && WP_DEBUG) {
 				$message = $value . ' is denied. ' . $this->describeAuthorizationContext($ability, $arguments);
 			}
 
-			$this->requestStash($request, $this->authorizationMessageKey(), $message ?: 'This action is unauthorized.');
+			$this->requestStash($request, $this->authorizationMessageKey(), [
+				'message' => $message ?: 'This action is unauthorized.',
+				'reason'  => $reason,
+			]);
 
 			if (function_exists('do_action')) {
 				do_action($this->hookPrefix() . '_authorization_denied', $ability, $arguments, $message, $request);
@@ -687,8 +699,7 @@ trait RouteTrait {
 		$matches   = [];
 
 		if (!empty($regexPath)) {
-			@preg_match('#' . $regexPath . '#iu', $requestPath, $matches)
-			|| @preg_match('#' . $fullPath . '#iu', $requestPath, $matches);
+			$this->matchedRouteUri($route, $fullPath, $regexPath, $requestPath, $matches);
 		}
 
 		return [
@@ -697,6 +708,26 @@ trait RouteTrait {
 			'post'  => $this->requestBag($request, 'request'),
 			'args'  => (array)$route->args,
 		];
+	}
+
+	/**
+	 * URL khớp với route, kèm các capture trong $matches; null nếu không khớp.
+	 *
+	 * Trang admin: thử cả bản viết lại theo thứ tự tham số của route (xem Funcs::_adminRouteUris()),
+	 * để action nhận đủ tham số khi URL viết khác thứ tự.
+	 */
+	protected function matchedRouteUri($route, $fullPath, $regexPath, $requestPath, &$matches = []): ?string {
+		$isAdminPage = $route instanceof RouteData && $route->type === 'AdminPages';
+
+		foreach ($isAdminPage ? $this->funcs->_adminRouteUris($fullPath, $requestPath) : [(string)$requestPath] as $uri) {
+			if (@preg_match('#' . $regexPath . '#iu', $uri, $matches) || @preg_match('#' . $fullPath . '#iu', $uri, $matches)) {
+				return $uri;
+			}
+		}
+
+		$matches = [];
+
+		return null;
 	}
 
 	/**
@@ -733,9 +764,22 @@ trait RouteTrait {
 	 * Message từ chối của lần kiểm tra quyền gần nhất trên request (Policy deny message).
 	 */
 	protected function lastAuthorizationMessage($request = null): ?string {
-		$message = $this->requestStash($request ?? $this->resolveCurrentRequest(), $this->authorizationMessageKey());
+		return $this->requestStash($request ?? $this->resolveCurrentRequest(), $this->authorizationMessageKey())['message'] ?? null;
+	}
 
-		return is_string($message) ? $message : null;
+	/**
+	 * 'can:' bị Policy từ chối kèm lý do (Response::deny('...')) → coi là response 403 mang lý do đó, giống Laravel.
+	 *
+	 * Dùng cho trang front và REST. Trang admin và Ajax đã có phản hồi 403 riêng (khách ở trang admin
+	 * còn phải được chuyển tới trang đăng nhập). Middleware đã chặn bằng response riêng thì giữ response đó.
+	 */
+	protected function rememberPolicyDenial($request = null): void {
+		$request = $request ?? $this->resolveCurrentRequest();
+		$reason  = $this->requestStash($request, $this->authorizationMessageKey())['reason'] ?? null;
+
+		if ($reason !== null) {
+			$this->rememberBlockedMiddlewareResponse($request, $this->makeDenialException(403, $reason));
+		}
 	}
 
 	protected function authorizationMessageKey(): string {
@@ -750,7 +794,7 @@ trait RouteTrait {
 	 *   nhưng thêm gợi ý cách sửa vào đầu message (lỗi gốc giữ ở getPrevious()).
 	 * - Production: ghi error_log, từ chối với message chung.
 	 *
-	 * @return array{0: bool, 1: ?string}
+	 * @return array{0: bool, 1: ?string, 2: ?int}
 	 */
 	protected function handleAuthorizationError(\Throwable $e, string $ability, array $arguments = []): array {
 		if (defined('WP_DEBUG') && WP_DEBUG) {
@@ -769,7 +813,7 @@ trait RouteTrait {
 
 		error_log(sprintf('[%s] can:%s error while calling Gate / Policy: %s in %s:%d', static::class, $ability, $e->getMessage(), $e->getFile(), $e->getLine()));
 
-		return [false, null];
+		return [false, null, null];
 	}
 
 	/**
@@ -899,6 +943,11 @@ trait RouteTrait {
 
 		if (function_exists('do_action')) {
 			do_action($this->hookPrefix() . '_before_send_middleware_response', $response, $request);
+		}
+
+		// Middleware ném exception (abort(404), ValidationException...) hoặc Policy từ chối kèm mã HTTP / lý do.
+		if ($response instanceof \Throwable) {
+			$this->renderBlockingException($response);
 		}
 
 		// Response có send(): Symfony / Illuminate / Lite Response, RedirectResponse...
@@ -1359,8 +1408,7 @@ trait RouteTrait {
 		if (
 			!empty($regexPath)
 			&& (
-				@preg_match('#' . $regexPath . '#iu', $requestPath, $matches)
-				|| @preg_match('#' . $fullPath . '#iu', $requestPath, $matches)
+				$this->matchedRouteUri($args['route'] ?? null, $fullPath, $regexPath, $requestPath, $matches) !== null
 				|| $fullPath == $requestPath
 			)
 		) {
@@ -1837,17 +1885,11 @@ trait RouteTrait {
 			return;
 		}
 
-		$requestPath = $this->request->getRequestUri();
 		$fullPath    = $route->fullPath;
 		$regexPath   = $this->funcs->_regexPath($fullPath, $route->args['force_regex'] ?? false);
+		$requestPath = empty($regexPath) ? null : $this->matchedRouteUri($route, $fullPath, $regexPath, $this->request->getRequestUri());
 
-		if (
-			empty($regexPath)
-			|| !(
-				@preg_match('#' . $regexPath . '#iu', $requestPath)
-				|| @preg_match('#' . $fullPath . '#iu', $requestPath)
-			)
-		) {
+		if ($requestPath === null) {
 			return;
 		}
 
@@ -2357,7 +2399,7 @@ trait RouteTrait {
 	 *
 	 * Không có Gate → TỪ CHỐI (an toàn hơn cho qua) và báo dev bằng _doing_it_wrong().
 	 *
-	 * @return array{0: bool, 1: ?string} [được phép?, message]
+	 * @return array{0: bool, 1: ?string, 2: ?int} [được phép?, message, mã HTTP Policy yêu cầu]
 	 */
 	protected function authorizeAbility(string $ability, array $arguments, $request): array {
 		$app  = $this->currentApp();
@@ -2373,11 +2415,12 @@ trait RouteTrait {
 				return [
 					(bool)(method_exists($response, 'allowed') ? $response->allowed() : $response),
 					method_exists($response, 'message') ? $response->message() : null,
+					method_exists($response, 'status') ? $response->status() : null,
 				];
 			}
 
 			if ($gate && method_exists($gate, 'allows')) {
-				return [(bool)$gate->allows($ability, $arguments), null];
+				return [(bool)$gate->allows($ability, $arguments), null, null];
 			}
 		}
 		catch (\Throwable $e) {
@@ -2388,7 +2431,25 @@ trait RouteTrait {
 			_doing_it_wrong('can:' . esc_html($ability), 'No Gate (binding "gate") is defined for permission checks. Route has been denied.', '');
 		}
 
-		return [false, null];
+		return [false, null, null];
+	}
+
+	/**
+	 * Exception mang mã HTTP và lý do từ chối của Policy.
+	 */
+	protected function makeDenialException(int $status, string $message): \Throwable {
+		return (new AuthorizationException($message))->withStatus($status);
+	}
+
+	/**
+	 * Trang lỗi (hoặc JSON) của exception đã chặn route, rồi dừng.
+	 */
+	protected function renderBlockingException(\Throwable $e): void {
+		$status  = $this->getResponseStatusCode($e);
+		$title   = get_status_header_desc($status);
+		$message = $e->getMessage() ?: $title;
+
+		$this->abortWithStatus($this->funcs->_wantsJson() ? $message : esc_html($message), $status, $status . ' - ' . $title);
 	}
 
 	/**
