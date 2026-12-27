@@ -20,6 +20,9 @@ use WPSPCORELITE\BaseInstances;
  * "wpsp_" cũng khớp với dữ liệu của plugin khác như "wpsp_lite_...".
  *
  * Ngừng kích hoạt hàng loạt hoặc bằng WP-CLI không hiện hộp thoại → dữ liệu được giữ.
+ *
+ * Multisite: tắt ở trang quản trị mạng thì lựa chọn áp dụng cho mọi site và lưu ở option của mạng; tắt ở từng site thì
+ * lưu ở site đó. Mỗi lần bật cũng ghi lại "giữ dữ liệu", để uninstall.php dùng lựa chọn mới nhất của từng site.
  */
 abstract class BaseDeactivation extends BaseInstances {
 
@@ -133,7 +136,7 @@ abstract class BaseDeactivation extends BaseInstances {
 			'data'        => $delete ? $this->inContext(fn() => $this->collectData()) : [],
 		];
 
-		update_option($this->name(), $record, false);
+		$this->storeRecord($record, is_multisite() && is_plugin_active_for_network($this->basename()));
 
 		$this->saved($record);
 		do_action($this->name() . '_saved', $record);
@@ -141,13 +144,28 @@ abstract class BaseDeactivation extends BaseInstances {
 		wp_send_json_success();
 	}
 
-	/** Kích hoạt lại: bỏ lựa chọn "xoá dữ liệu" của lần trước để không xoá nhầm về sau. */
-	public function resetChoice(): void {
-		$record = get_option($this->name());
+	/**
+	 * Kích hoạt lại: bỏ lựa chọn "xoá dữ liệu" của lần trước để không xoá nhầm về sau.
+	 *
+	 * @param bool $networkWide WordPress truyền vào: plugin được bật cho cả mạng multisite.
+	 */
+	public function resetChoice($networkWide = false): void {
+		$networkWide = is_multisite() && $networkWide;
+		$record      = $networkWide ? get_site_option($this->name()) : get_option($this->name());
+		$record      = is_array($record) ? $record : [];
 
-		if (is_array($record) && !empty($record['delete_data'])) {
-			update_option($this->name(), array_merge($record, ['delete_data' => false, 'data' => []]), false);
+		// Multisite: luôn ghi, vì site này có thể đang chịu lựa chọn "xoá" của cả mạng, hoặc dùng chung bảng với site khác.
+		if (is_multisite() || !empty($record['delete_data'])) {
+			$this->storeRecord(array_merge($record, ['delete_data' => false, 'data' => []]), $networkWide);
 		}
+	}
+
+	protected function storeRecord(array $record, bool $networkWide): void {
+		$record['updated_at'] = time(); // uninstall.php so sánh để lấy lựa chọn mới nhất.
+
+		$networkWide
+			? update_site_option($this->name(), $record)
+			: update_option($this->name(), $record, false);
 	}
 
 	/*
