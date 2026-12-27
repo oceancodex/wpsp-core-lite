@@ -2387,7 +2387,7 @@ trait RouteTrait {
 		$model = is_scalar($id) && $id !== '' ? $className::find($id) : null;
 
 		if (!$model && !$param->allowsNull()) {
-			$this->abortWithStatus('Không tìm thấy dữ liệu.', 404, '404 - Not Found');
+			$this->abortWithStatus($this->funcs->_trans('Data not found.', [], true), 404, '404 - Not Found');
 		}
 
 		return [true, $model];
@@ -2546,7 +2546,7 @@ trait RouteTrait {
 
 		$items = array_map(fn($message) => '<li>' . esc_html($message) . '</li>', array_merge(...array_values($e->errors())));
 
-		wp_die('<h1>Dữ liệu không hợp lệ</h1><ul>' . implode('', $items) . '</ul>', 'Dữ liệu không hợp lệ', [
+		wp_die('<h1>' . $this->funcs->_trans('Invalid data', [], true) . '</h1><ul>' . implode('', $items) . '</ul>', $this->funcs->_trans('Invalid data', [], true), [
 			'back_link' => true,
 			'response'  => $e->status,
 		]);

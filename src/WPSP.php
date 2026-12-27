@@ -3,8 +3,11 @@
 namespace WPSPCORELITE;
 
 use WPSPCORELITE\App\Application as WPSPLiteApplication;
+use WPSPCORELITE\App\Traits\StoragePathTrait;
 
 abstract class WPSP extends BaseInstances {
+
+	use StoragePathTrait;
 
 	/** @var null|WPSPLiteApplication */
 	public $application = null;
@@ -129,7 +132,7 @@ abstract class WPSP extends BaseInstances {
 		$this->application->useLangPath($this->mainPath . '/lang');
 		$this->application->useConfigPath($this->mainPath . '/config');
 		$this->application->usePublicPath($this->mainPath . '/public');
-		$this->application->useStoragePath($this->mainPath . '/storage');
+		$this->application->useStoragePath($this->storagePath());
 		$this->application->useDatabasePath($this->mainPath . '/database');
 		$this->application->useBootstrapPath($this->mainPath . '/bootstrap');
 	}
