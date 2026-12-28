@@ -478,23 +478,26 @@ class Container implements \ArrayAccess {
 	 */
 	protected function resolveDependencies(array $parameters, array $overrides = []) {
 		$args = [];
+		$used = [];
 
 		foreach ($parameters as $index => $parameter) {
 			$name = $parameter->getName();
 
+			// ...$parameters: ghi đè theo tên, hoặc nhận mọi giá trị không có tên còn lại (giống Laravel).
+			if ($parameter->isVariadic()) {
+				$rest = array_key_exists($name, $overrides)
+					? (array)$overrides[$name]
+					: array_filter(array_diff_key($overrides, $used), 'is_int', ARRAY_FILTER_USE_KEY);
+				array_push($args, ...array_values($rest));
+				break;
+			}
+
 			// 1. Ghi đè theo tên hoặc vị trí.
 			$key = array_key_exists($name, $overrides) ? $name : (array_key_exists($index, $overrides) ? $index : null);
 			if ($key !== null) {
-				if ($parameter->isVariadic()) {
-					array_push($args, ...array_values((array)$overrides[$key]));
-					break;
-				}
-				$args[] = $overrides[$key];
+				$args[]     = $overrides[$key];
+				$used[$key] = true;
 				continue;
-			}
-
-			if ($parameter->isVariadic()) {
-				break;
 			}
 
 			// 2. Type-hint là class => resolve từ container.
