@@ -29,7 +29,11 @@ use WPSPCORELITE\App\Support\MessageBag;
  *
  * Closure rule: function($attribute, $value, $fail) { if (...) $fail('Thông báo lỗi'); }
  *
+ * Trường có giá trị null phải khai báo "nullable", nếu không các rule khác (string, integer...) vẫn kiểm tra null.
+ *
  * Hỗ trợ trường lồng nhau và wildcard: 'settings.logo', 'items.*.name'.
+ * Đã khai báo trường con thì validated() chỉ có các trường con đó: ['user' => 'array', 'user.name' => 'required']
+ * không trả về 'user.is_admin' do khách tự gửi thêm.
  * Rule không tồn tại → ném BadMethodCallException (giống Laravel), không âm thầm bỏ qua.
  */
 class Validator {
@@ -235,18 +239,65 @@ class Validator {
 		$this->errors    = [];
 		$this->validated = [];
 		$this->excluded  = [];
+		$checked         = [];
 
 		foreach ($this->rules as $pattern => $rules) {
 			$rules = $this->parseRules($rules);
 
 			foreach ($this->expand((string)$pattern) as $attribute) {
 				$this->validateAttribute($attribute, (string)$pattern, $rules);
+				$checked[$attribute] = [...$checked[$attribute] ?? [], ...$rules];
+			}
+		}
+
+		if (!$this->errors) {
+			$this->collectValidated($checked);
+		}
+	}
+
+	/**
+	 * Dữ liệu hợp lệ: chỉ gồm các trường có khai báo rule.
+	 *
+	 * @param array<string, array> $checked [trường => rule]
+	 */
+	protected function collectValidated(array $checked): void {
+		$checked = array_filter($checked, fn($attribute) => !$this->isUnderExcluded((string)$attribute), ARRAY_FILTER_USE_KEY);
+		$parents = [];
+
+		foreach ($checked as $attribute => $rules) {
+			$parent = (string)$attribute;
+			while (($dot = strrpos($parent, '.')) !== false) {
+				$parent           = substr($parent, 0, $dot);
+				$parents[$parent] = true;
+			}
+		}
+
+		foreach ($checked as $attribute => $rules) {
+			[$exists, $value] = $this->find((string)$attribute);
+
+			// Trường cha "array" chỉ kiểm tra kiểu dữ liệu, nội dung lấy theo từng trường con đã khai báo (giống Laravel).
+			// Nếu lấy cả mảng, khách gửi thêm khoá nào thì khoá đó cũng lọt vào dữ liệu "hợp lệ".
+			$isContainer = $value !== null && isset($parents[$attribute])
+				&& (in_array(['array', []], $rules, true) || in_array(['list', []], $rules, true));
+
+			if ($exists && !$isContainer) {
+				$this->put((string)$attribute, $value);
 			}
 		}
 
 		foreach ($this->excluded as $attribute) {
 			$this->forget($attribute);
 		}
+	}
+
+	/** Trường này, hoặc trường cha của nó, đã bị loại bởi rule exclude, exclude_if... */
+	protected function isUnderExcluded(string $attribute): bool {
+		foreach ($this->excluded as $excluded) {
+			if (str_starts_with($attribute . '.', $excluded . '.')) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	protected function validateAttribute(string $attribute, string $pattern, array $rules): void {
@@ -257,14 +308,15 @@ class Validator {
 			return;
 		}
 
-		// Trường cha đã bị loại thì trường con cũng vậy.
-		foreach ($this->excluded as $excluded) {
-			if (str_starts_with($attribute . '.', $excluded . '.')) {
-				return;
-			}
+		if ($this->isUnderExcluded($attribute)) {
+			return;
 		}
 
-		$empty  = $this->isEmpty($value);
+		// Trường không có, hoặc là chuỗi trống: chỉ rule "bắt buộc" được chạy, giống Laravel.
+		// null và mảng rỗng vẫn phải qua mọi rule, nếu không {"name": null} hay {"name": []} sẽ lọt qua rule "string".
+		$skip = !$exists
+			|| (is_string($value) && trim($value) === '')
+			|| ($value === null && in_array('nullable', $names, true));
 		$failed = false;
 
 		foreach ($rules as [$name, $parameters]) {
@@ -290,10 +342,13 @@ class Validator {
 				return;
 			}
 
-			// Giá trị trống: chỉ rule "bắt buộc" được chạy, giống Laravel.
-			// Mảng rỗng vẫn phải qua mọi rule, nếu không {"name": []} sẽ lọt qua rule "string".
 			$implicit = is_string($name) && in_array($name, self::IMPLICIT, true);
-			if ($empty && !$implicit && $value !== []) {
+			if ($skip && !$implicit) {
+				continue;
+			}
+
+			// Giá trị đã sai thì không cần truy vấn CSDL.
+			if ($failed && in_array($name, ['unique', 'exists'], true)) {
 				continue;
 			}
 
@@ -307,10 +362,6 @@ class Validator {
 					break;
 				}
 			}
-		}
-
-		if (!$failed && $exists) {
-			$this->put($attribute, $value);
 		}
 	}
 
@@ -390,7 +441,7 @@ class Validator {
 				: in_array($this->scalar($value), $parameters, true),
 			'not_in'         => is_array($value)
 				? !array_intersect(array_map($this->scalar(...), $value), $parameters)
-				: is_scalar($value) && !in_array($this->scalar($value), $parameters, true),
+				: ($value === null || is_scalar($value)) && !in_array($this->scalar($value), $parameters, true),
 			'same'           => $value === $this->find($parameters[0])[1],
 			'different'      => $value !== $this->find($parameters[0])[1],
 			'confirmed'      => $value === $this->find($parameters[0] ?? $attribute . '_confirmation')[1],
@@ -401,15 +452,15 @@ class Validator {
 			'alpha_dash'     => is_scalar($value) && (bool)preg_match($other === 'ascii' ? '/^[a-z0-9_-]+$/iD' : '/^[\pL\pM\pN_-]+$/uD', (string)$value),
 			'starts_with'    => is_string($value) && (bool)array_filter($parameters, fn($prefix) => str_starts_with($value, $prefix)),
 			'ends_with'      => is_string($value) && (bool)array_filter($parameters, fn($suffix) => str_ends_with($value, $suffix)),
-			'unique'         => is_scalar($value) && $this->countRows($value, $attribute, $parameters) === 0,
-			'exists'         => $value === [] || is_scalar($value) && $this->countRows($value, $attribute, array_slice($parameters, 0, 2)) > 0,
+			'unique'         => ($value === null || is_scalar($value)) && $this->countRows($value, $attribute, $parameters) === 0,
+			'exists'         => $value === [] || ($value === null || is_scalar($value)) && $this->countRows($value, $attribute, array_slice($parameters, 0, 2)) > 0,
 
 			'doesnt_start_with'   => $isText && !array_filter($parameters, fn($prefix) => str_starts_with((string)$value, $prefix)),
 			'doesnt_end_with'     => $isText && !array_filter($parameters, fn($suffix) => str_ends_with((string)$value, $suffix)),
 			'lowercase'           => is_string($value) && mb_strtolower($value, 'UTF-8') === $value,
 			'uppercase'           => is_string($value) && mb_strtoupper($value, 'UTF-8') === $value,
 			'ascii'               => is_string($value) && !preg_match('/[^\x00-\x7F]/', $value),
-			'encoding'            => mb_check_encoding($value instanceof UploadedFile ? $value->getContent() : $value, $other),
+			'encoding'            => $value === null || mb_check_encoding($value instanceof UploadedFile ? $value->getContent() : $value, $other),
 			'base64'              => is_string($value) && base64_encode((string)base64_decode($value, true)) === $value,
 			'hex_color'           => is_string($value) && (bool)preg_match('/^#(?:(?:[\da-f]{3}){1,2}|(?:[\da-f]{4}){1,2})$/iD', $value),
 			'ulid'                => is_string($value) && (bool)preg_match('/^[0-7][\dA-HJKMNP-TV-Z]{25}$/iD', $value),
@@ -477,10 +528,10 @@ class Validator {
 		// Chuỗi đếm theo ký tự, mảng đếm theo phần tử, tệp tính bằng kilobyte → thêm đơn vị vào thông báo mặc định.
 		if ($default !== null && in_array($name, ['min', 'max', 'size', 'between', 'gt', 'gte', 'lt', 'lte'], true)) {
 			$unit    = match (true) {
-				is_array($value)                                                                             => ' items',
-				$value instanceof UploadedFile                                                               => ' kilobytes',
-				is_string($value) && !array_intersect(self::NUMERIC, array_filter($names, 'is_string'))      => ' characters',
-				default                                                                                      => '',
+				is_array($value)                                                                                             => ' items',
+				$value instanceof UploadedFile                                                                               => ' kilobytes',
+				(is_string($value) || $value === null) && !array_intersect(self::NUMERIC, array_filter($names, 'is_string')) => ' characters',
+				default                                                                                                      => '',
 			};
 			$default = rtrim($default, '.') . $unit . '.';
 		}
@@ -754,8 +805,8 @@ class Validator {
 			? $wpdb->{$table}
 			: (str_starts_with($table, $wpdb->prefix) ? $table : $wpdb->prefix . $table);
 
-		$sql  = 'SELECT COUNT(*) FROM %i WHERE %i = %s';
-		$args = [$table, $column, (string)$value];
+		$sql  = 'SELECT COUNT(*) FROM %i WHERE %i ' . ($value === null ? 'IS NULL' : '= %s');
+		$args = $value === null ? [$table, $column] : [$table, $column, (string)$value];
 
 		if ($ignore !== null && $ignore !== '' && strtoupper((string)$ignore) !== 'NULL') {
 			$sql   .= ' AND %i <> %s';
