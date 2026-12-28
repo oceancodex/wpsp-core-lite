@@ -1289,7 +1289,8 @@ class Funcs extends BaseInstances {
 
 	public function _locale() {
 		if (function_exists('get_locale')) {
-			return get_locale();
+			// Trước hook "init" chưa biết người dùng là ai, nên chỉ có ngôn ngữ của website.
+			return did_action('init') ? determine_locale() : get_locale();
 		}
 		else {
 			return $this->_env('APP_LOCALE', true, 'en') ?: $this->_config('app.locale') ?: $this->_config('app.fallback_locale');
