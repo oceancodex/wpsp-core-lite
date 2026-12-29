@@ -67,6 +67,11 @@ use WPSPCORELITE\App\View\View;
  */
 trait RouteTrait {
 
+	/**
+	 * Đang chạy request REST nội bộ: bị từ chối thì ném lỗi thay vì gửi response rồi exit (xem Apis::runRestRequest()).
+	 */
+	protected bool $runningInternalRestRequest = false;
+
 	/*
 	 * =====================================================================
 	 * MIDDLEWARE
@@ -293,6 +298,9 @@ trait RouteTrait {
 	protected function evaluateMiddlewareBlock(array $block, array $args, $request): bool {
 		$relation = strtoupper((string)($block['relation'] ?? 'AND'));
 
+		// Bỏ phần tử để trống: trong nhóm OR, một phần tử null được tính là đạt thì route mở cho mọi người.
+		$block = array_filter($block, fn($child) => !$this->isEmptyMiddleware($child));
+
 		// Block gốc (còn 'relation') cho middleware đọc.
 		$args['current_block_middleware'] = $block;
 
@@ -323,6 +331,25 @@ trait RouteTrait {
 		foreach ($children as $child) {
 			if (!$this->evaluateMiddlewareNode($child, $args, $request)) return false;
 		}
+		return true;
+	}
+
+	/**
+	 * Middleware để trống, vd: ->middleware($condition ? A::class : null): null, false, [] hoặc nhóm chỉ gồm các phần tử như vậy.
+	 */
+	protected function isEmptyMiddleware($node): bool {
+		if (!is_array($node) || !array_key_exists('relation', $node)) {
+			return $node === null || $node === false || $node === [];
+		}
+
+		unset($node['relation']);
+
+		foreach ($node as $child) {
+			if (!$this->isEmptyMiddleware($child)) {
+				return false;
+			}
+		}
+
 		return true;
 	}
 
@@ -363,8 +390,7 @@ trait RouteTrait {
 			return $this->classMiddlewareLeaf($mw, 'handle', $args);
 		}
 
-		// Để trống, vd: ->middleware($condition ? A::class : null).
-		if (empty($mw)) {
+		if ($this->isEmptyMiddleware($mw)) {
 			return null;
 		}
 
@@ -746,18 +772,57 @@ trait RouteTrait {
 	}
 
 	/**
+	 * Các capture dùng theo thứ tự cho những tham số không có capture cùng tên.
+	 *
+	 * preg_match() trả capture có tên hai lần (['id' => '3', 1 => '3']). Tham số $id đã nhận theo tên thì không dùng lại
+	 * cho tham số khác: với "post/{id}", fn($id, $page = 1) phải nhận $page = 1.
+	 * Capture không có tham số cùng tên vẫn dùng theo thứ tự, như Laravel: "post/{id}" với fn($postId).
+	 */
+	protected function positionalCaptures(array $matches, array $parameters): array {
+		$names  = array_map(fn($param) => $param->getName(), $parameters);
+		$values = [];
+		$bound  = false;
+
+		foreach ($matches as $key => $value) {
+			if (is_string($key)) {
+				$bound = in_array($key, $names, true);
+				continue;
+			}
+
+			if ($key > 0 && !$bound) {
+				$values[] = $value;
+			}
+
+			$bound = false;
+		}
+
+		return $values;
+	}
+
+	/**
+	 * Request REST được gọi từ trong PHP (rest_do_request(), "_embed"), không phải request mà trình duyệt đang gửi.
+	 */
+	protected function isInternalRestRequest(\WP_REST_Request $wpRestRequest): bool {
+		static $served = null;
+
+		if (untrailingslashit($GLOBALS['wp']->query_vars['rest_route'] ?? '') !== $wpRestRequest->get_route()) {
+			return true;
+		}
+
+		// POST sach gọi nội bộ GET sach: cùng đường dẫn nhưng là request khác.
+		$served ??= $wpRestRequest;
+
+		return $served !== $wpRestRequest;
+	}
+
+	/**
 	 * [GET, POST] dùng cho tham số của route.
 	 *
-	 * Route REST được gọi bằng rest_do_request() hoặc /batch/v1 → lấy dữ liệu của chính request REST đó,
-	 * không lấy $_GET / $_POST của trang đang mở.
+	 * Request REST nội bộ → lấy dữ liệu của chính request đó, không lấy $_GET / $_POST của trang đang mở.
 	 */
 	protected function requestInput($request, $wpRestRequest = null): array {
-		if ($wpRestRequest instanceof \WP_REST_Request) {
-			$servedRoute = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
-
-			if (untrailingslashit($servedRoute) !== $wpRestRequest->get_route()) {
-				return [$wpRestRequest->get_query_params(), $wpRestRequest->get_json_params() ?: $wpRestRequest->get_body_params()];
-			}
+		if ($wpRestRequest instanceof \WP_REST_Request && $this->isInternalRestRequest($wpRestRequest)) {
+			return [$wpRestRequest->get_query_params(), $wpRestRequest->get_json_params() ?: $wpRestRequest->get_body_params()];
 		}
 
 		return [$this->requestBag($request, 'query'), $this->requestBag($request, 'request')];
@@ -941,6 +1006,31 @@ trait RouteTrait {
 		$response = $this->requestStash($request, $this->blockedMiddlewareResponseKey());
 
 		return is_object($response) ? $response : null;
+	}
+
+	/**
+	 * Lý do middleware chặn, dạng exception (xem $runningInternalRestRequest).
+	 */
+	protected function blockedMiddlewareException($request): \Throwable {
+		$response = $this->getBlockedMiddlewareResponse($request);
+
+		if ($response instanceof \Throwable) {
+			return $response;
+		}
+
+		return $response === null
+			? $this->makeDenialException(403, $this->lastAuthorizationMessage($request) ?? 'This action is unauthorized.')
+			: $this->responseException($response);
+	}
+
+	/**
+	 * Response dùng để chặn (redirect, response()->json([...], 401)...) → exception cùng mã lỗi.
+	 */
+	protected function responseException($response): \Throwable {
+		$status = (int)$this->getResponseStatusCode($response);
+		$status = $status >= 400 ? $status : rest_authorization_required_code(); // Redirect không phải mã lỗi.
+
+		return $this->makeDenialException($status, get_status_header_desc($status));
 	}
 
 	/**
@@ -1151,6 +1241,12 @@ trait RouteTrait {
 	protected function getResponseStatusCode($res): ?int {
 		if (!is_object($res)) {
 			return null;
+		}
+		if ($res instanceof ValidationException) {
+			return $res->status;
+		}
+		if ($res instanceof AuthorizationException) {
+			return $res->status() ?? 403;
 		}
 		if (method_exists($res, 'getStatusCode')) {
 			return (int)$res->getStatusCode();
@@ -1529,7 +1625,7 @@ trait RouteTrait {
 
 		// Named groups (?P<name>) và positional captures (1..n).
 		$named      = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
-		$positional = array_values(array_filter($matches, fn($k) => is_int($k) && $k > 0, ARRAY_FILTER_USE_KEY));
+		$positional = $this->positionalCaptures($matches, $parameters);
 
 		[$query, $post] = $this->requestInput($baseRequest, $args['wpRestRequest'] ?? null); // GET, POST
 		$attr           = $this->requestBag($baseRequest, 'attributes');                     // attributes
@@ -1579,6 +1675,10 @@ trait RouteTrait {
 			// 6) Default value from signature
 			elseif ($param->isDefaultValueAvailable()) {
 				$value = $param->getDefaultValue();
+			}
+			// ...$params không còn capture nào để nhận.
+			elseif ($param->isVariadic()) {
+				continue;
 			}
 			// 7) else null
 			else {
@@ -2193,6 +2293,10 @@ trait RouteTrait {
 			return;
 		}
 
+		if ($this->runningInternalRestRequest) {
+			throw $this->blockedMiddlewareException($request);
+		}
+
 		if ($this->sendBlockedMiddlewareResponse($request)) {
 			exit;
 		}
@@ -2682,6 +2786,10 @@ trait RouteTrait {
 	 * Dữ liệu không hợp lệ → 422: JSON có 'errors' nếu client muốn JSON, ngược lại trang lỗi có nút quay lại.
 	 */
 	protected function respondValidationFailure(ValidationException $e): never {
+		if ($this->runningInternalRestRequest) {
+			throw $e;
+		}
+
 		if ($this->funcs->_wantsJson()) {
 			wp_send_json($this->funcs->_response(false, null, $e->getMessage()) + ['errors' => $e->errors()], $e->status);
 		}
@@ -2703,6 +2811,10 @@ trait RouteTrait {
 	 * trang HTML escape tại đây, JSON giữ nguyên. Nơi gọi không tự escape.
 	 */
 	protected function abortWithStatus(string $message, int $status, string $title, array $headers = []): void {
+		if ($this->runningInternalRestRequest) {
+			throw $this->makeDenialException($status, $message);
+		}
+
 		if ($this->funcs->_wantsJson()) {
 			$this->sendHeaders($headers);
 			wp_send_json($this->funcs->_response(false, null, $message), $status);
@@ -2991,6 +3103,10 @@ trait RouteTrait {
 	protected function respondTooManyRequests(ThrottleRequestsException $e): void {
 		$custom  = $e->getResponse();
 		$headers = $e->getHeaders();
+
+		if ($this->runningInternalRestRequest) {
+			throw $this->makeDenialException(429, is_string($custom) && $custom !== '' ? $custom : $e->getMessage());
+		}
 
 		if (is_object($custom) && method_exists($custom, 'get_status')) {
 			$this->sendHeaders(array_merge($headers, method_exists($custom, 'get_headers') ? (array)$custom->get_headers() : []));
