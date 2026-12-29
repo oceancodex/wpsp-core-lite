@@ -1129,6 +1129,11 @@ trait RouteTrait {
 		// mọi header / cookie gửi sau đó (vd: lưu session lúc shutdown) bị mất.
 		// → truyền $flush = false khi có tham số này, để request kết thúc bình thường bằng exit.
 		if (method_exists($response, 'send')) {
+			// Như Laravel: bổ sung Content-Type còn thiếu. Nếu không, HTML gửi từ route REST mang Content-Type JSON mà WordPress đã đặt.
+			if (method_exists($response, 'prepare')) {
+				$response->prepare($this->resolveCurrentRequest());
+			}
+
 			$response->send(...$this->responseSendArgs($response));
 			return true;
 		}
