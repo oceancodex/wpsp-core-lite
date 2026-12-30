@@ -803,6 +803,9 @@ trait RouteTrait {
 	 *
 	 * Route chưa chạy getCallParams() khi middleware được đánh giá, nên phải tự
 	 * so khớp fullPath với URL hiện tại (xem routeMatchSources()).
+	 *
+	 * Không tìm thấy model / case của enum: gửi trang lỗi 404 nếu route đang được truy cập, ngược lại chỉ chặn riêng route này
+	 * (xem isServingRoute()).
 	 */
 	protected function resolveMiddlewareParameter(string $name, $request, array $args) {
 		if (isset($args['parameters']) && is_array($args['parameters']) && array_key_exists($name, $args['parameters'])) {
@@ -824,7 +827,7 @@ trait RouteTrait {
 		}
 
 		if ($param !== null) {
-			[$isBound, $value] = $this->resolveBoundParam($param, $sources, false);
+			[$isBound, $value] = $this->resolveBoundParam($param, $sources, $this->isServingRoute($route, $request));
 			if ($isBound) {
 				return $value;
 			}
@@ -833,6 +836,23 @@ trait RouteTrait {
 		unset($sources['args']);
 
 		return $this->routeInput($sources, $name)[1];
+	}
+
+	/**
+	 * Route này có đang được truy cập không?
+	 *
+	 * Trang quản trị, shortcode, widget, post type... chạy middleware trên mọi trang để biết có được đăng ký hay không. Nếu một route
+	 * trong số đó dừng cả request thì Dashboard và các trang không liên quan cũng báo 404.
+	 */
+	protected function isServingRoute(RouteData $route, $request): bool {
+		// Các loại này chỉ chạy middleware sau khi URL đã khớp.
+		if (in_array($route->type, ['Apis', 'Ajaxs', 'FrontPages', 'RewriteFrontPages'], true)) {
+			return true;
+		}
+
+		// Cùng điều kiện với AdminPages::executeMethodGet().
+		return $route->type === 'AdminPages'
+			&& ($request->get('page') == $route->fullPath || $this->funcs->_matchRoutePath($route->fullPath, $request->getRequestUri()));
 	}
 
 	/**
@@ -1973,6 +1993,8 @@ trait RouteTrait {
 	/**
 	 * Param nhận dữ liệu của request rồi đổi thành enum hoặc model.
 	 *
+	 * Không tìm thấy: $abort = true → gửi trang lỗi rồi dừng; false → ném exception cùng mã lỗi để nơi gọi chỉ chặn route này.
+	 *
 	 * @return array{0: bool, 1: mixed} [là enum / model?, giá trị].
 	 */
 	protected function resolveBoundParam(\ReflectionParameter $param, array $sources, bool $abort = true): array {
@@ -1982,7 +2004,7 @@ trait RouteTrait {
 
 		$className = $this->getClassFromType($param->getType());
 
-		return $className ? $this->resolveModelParam($param, $className, $sources) : [false, null];
+		return $className ? $this->resolveModelParam($param, $className, $sources, $abort) : [false, null];
 	}
 
 	/**
@@ -1998,8 +2020,7 @@ trait RouteTrait {
 	 * Đổi dữ liệu của request thành case của enum, như Laravel.
 	 *
 	 * - Không có dữ liệu hoặc để trống ("?status="): giá trị mặc định của param, không có thì null.
-	 * - Không khớp case nào: 404. $abort = false: ném exception để middleware chặn riêng route này, vì middleware của nhiều route
-	 *   (menu, widget...) chạy trên mọi trang.
+	 * - Không khớp case nào: 404 ($abort: xem resolveBoundParam()).
 	 */
 	protected function resolveEnumParam(\ReflectionParameter $param, string $enum, $value, bool $abort = true) {
 		if ($value instanceof $enum) {
@@ -2020,16 +2041,23 @@ trait RouteTrait {
 		}
 
 		if ($case === null) {
-			$message = $this->funcs->_trans('Data not found.', [], true);
-
-			if (!$abort) {
-				throw $this->makeDenialException(404, $message);
-			}
-
-			$this->abortWithStatus($message, 404, '404 - Not Found');
+			$this->failDataNotFound($abort);
 		}
 
 		return $case;
+	}
+
+	/**
+	 * Không có dữ liệu cho param của route ($abort: xem resolveBoundParam()).
+	 */
+	protected function failDataNotFound(bool $abort = true): void {
+		$message = $this->funcs->_trans('Data not found.', [], true);
+
+		if (!$abort) {
+			throw $this->makeDenialException(404, $message);
+		}
+
+		$this->abortWithStatus($message, 404, '404 - Not Found');
 	}
 
 	/**
@@ -3019,7 +3047,7 @@ trait RouteTrait {
 	 *
 	 * @return array{0: bool, 1: mixed} [là model?, giá trị binding].
 	 */
-	protected function resolveModelParam(\ReflectionParameter $param, string $className, array $sources): array {
+	protected function resolveModelParam(\ReflectionParameter $param, string $className, array $sources, bool $abort = true): array {
 		if (
 			!is_subclass_of($className, \WPSPCORELITE\App\Database\OptionModel::class)
 			&& !is_a($className, \WPSPCORELITE\App\Database\UserModel::class, true)
@@ -3032,7 +3060,7 @@ trait RouteTrait {
 		$model = is_scalar($id) && $id !== '' ? $className::find($id) : null;
 
 		if (!$model && !$param->allowsNull()) {
-			$this->abortWithStatus($this->funcs->_trans('Data not found.', [], true), 404, '404 - Not Found');
+			$this->failDataNotFound($abort);
 		}
 
 		return [true, $model];
