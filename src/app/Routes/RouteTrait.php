@@ -4,6 +4,7 @@ namespace WPSPCORELITE\App\Routes;
 
 use WPSPCORELITE\App\Auth\Access\AuthorizationException;
 use WPSPCORELITE\App\Http\Exceptions\ThrottleRequestsException;
+use WPSPCORELITE\App\Http\FormRequest;
 use WPSPCORELITE\App\Http\Middleware\ThrottleRequests;
 use WPSPCORELITE\App\Http\Request;
 use WPSPCORELITE\App\Traits\MiddlewareHeadersTrait;
@@ -557,14 +558,23 @@ trait RouteTrait {
 			return $nextResponse ??= $this->makeNextResponse();
 		};
 
-		if ($mw['type'] === 'closure') {
-			// Tham số thừa được PHP bỏ qua nếu closure không khai báo $args.
-			$res = ($mw['closure'])($request, $next, $mw['args']);
-		}
-		else {
-			$instance = $this->containerMake($mw['class']);
+		try {
+			if ($mw['type'] === 'closure') {
+				// Tham số thừa được PHP bỏ qua nếu closure không khai báo $args.
+				$res = ($mw['closure'])($request, $next, $mw['args']);
+			}
+			else {
+				$instance = $this->containerMake($mw['class']);
 
-			$res = $this->callMiddleware([$instance, $mw['method']], $request, $next, $mw['args'], $mw['params']);
+				$this->rememberTerminableMiddleware($instance, $request);
+
+				$res = $this->callMiddleware([$instance, $mw['method']], $request, $next, $mw['args'], $mw['params']);
+			}
+		}
+		catch (\Throwable $e) {
+			// abort(), $this->authorize()... trong middleware = chặn route này. Lỗi thật được ném lại.
+			$this->blockByException($e, $request);
+			return false;
 		}
 
 		$passed = $this->isPassedResult($res, $nextResponse !== null);
@@ -1438,11 +1448,8 @@ trait RouteTrait {
 		if (!is_object($res)) {
 			return null;
 		}
-		if ($res instanceof ValidationException) {
-			return $res->status;
-		}
-		if ($res instanceof AuthorizationException) {
-			return $res->status() ?? 403;
+		if ($res instanceof \Throwable) {
+			return $this->blockingExceptionStatus($res);
 		}
 		if (method_exists($res, 'getStatusCode')) {
 			return (int)$res->getStatusCode();
@@ -2115,16 +2122,8 @@ trait RouteTrait {
 		$request = $this->resolveRequestForType($className);
 		if ($request !== null) {
 			// Route khớp → FormRequest kiểm tra quyền và dữ liệu trước khi action chạy.
-			if ($sources !== null && $request instanceof \WPSPCORELITE\App\Http\FormRequest) {
-				try {
-					$request->validateResolved();
-				}
-				catch (ValidationException $e) {
-					$this->respondValidationFailure($e);
-				}
-				catch (\WPSPCORELITE\App\Auth\Access\AuthorizationException $e) {
-					$this->abortWithStatus($e->getMessage(), 403, '403 - Forbidden');
-				}
+			if ($sources !== null) {
+				$this->validateFormRequest($request);
 			}
 
 			if ($isConstruct) {
@@ -2435,6 +2434,7 @@ trait RouteTrait {
 			|| $this->funcs->_pregMatch($route->fullPathRegex, $requestPath)
 		) {
 			$this->request->setRouteResolver(fn() => $route);
+			$this->setRouterCurrentRoute($route);
 		}
 	}
 
@@ -2702,13 +2702,16 @@ trait RouteTrait {
 	 * Chạy code của action (hoặc của view mà action trả về) và gửi đúng trang lỗi cho các exception đã biết.
 	 */
 	protected function runAction(\Closure $action) {
+		if ($this->runningInternalRestRequest) {
+			return $this->runInternalAction($action);
+		}
+
 		try {
 			return $action();
 		}
-		catch (ValidationException $e) {
-			$this->respondValidationFailure($e);
-		}
 		catch (\Throwable $e) {
+			$this->renderActionException($e);
+
 			$this->dropMiddlewareCacheHeaders();
 
 			// Lỗi ném ra ngoài chỉ tới log PHP (tắt debug) hoặc trang lỗi (bật debug) → báo cho Laravel tại đây.
@@ -3230,6 +3233,10 @@ trait RouteTrait {
 	 * Trang lỗi (hoặc JSON) của exception đã chặn route, rồi dừng.
 	 */
 	protected function renderBlockingException(\Throwable $e): void {
+		if ($e instanceof ValidationException) {
+			$this->respondValidationFailure($e);
+		}
+
 		$status = $this->getResponseStatusCode($e);
 		$title  = get_status_header_desc($status);
 
@@ -3473,6 +3480,87 @@ trait RouteTrait {
 		$handler = $this->funcs->_getRootNamespace() . '\\App\\Widen\\Exceptions\\Handler';
 
 		return is_callable([$handler, 'instance']) ? $handler::instance() : null;
+	}
+
+	/**
+	 * terminate() của middleware chỉ có ở bản CORE.
+	 */
+	protected function rememberTerminableMiddleware(object $middleware, $request): void {}
+
+	/**
+	 * Kiểm tra quyền và dữ liệu của FormRequest. Không đạt → gửi trang lỗi rồi dừng.
+	 */
+	protected function validateFormRequest($request): void {
+		if (!$request instanceof FormRequest) {
+			return;
+		}
+
+		try {
+			$request->validateResolved();
+		}
+		catch (ValidationException $e) {
+			$this->respondValidationFailure($e);
+		}
+		catch (AuthorizationException $e) {
+			$this->abortWithStatus($e->getMessage(), 403, '403 - Forbidden');
+		}
+	}
+
+	/**
+	 * Bản LITE không có Router của Laravel nên không cần báo route hiện tại.
+	 */
+	protected function setRouterCurrentRoute(RouteData $route): void {}
+
+	/**
+	 * Action của request REST nội bộ: để exception tới Apis::runRestRequest(), không render rồi exit.
+	 */
+	protected function runInternalAction(\Closure $action) {
+		try {
+			return $action();
+		}
+		catch (\Throwable $e) {
+			if (($this->getResponseStatusCode($e) ?? 500) >= 500) {
+				$this->reportToLaravel($e);
+			}
+
+			throw $e;
+		}
+	}
+
+	/**
+	 * Gửi trang lỗi của exception mà action ném ra rồi dừng. Trở về bình thường = không có trang lỗi riêng, nơi gọi ném lại.
+	 */
+	protected function renderActionException(\Throwable $e): void {
+		if ($e instanceof ValidationException) {
+			$this->respondValidationFailure($e);
+		}
+	}
+
+	/**
+	 * Middleware ném exception: ghi nhớ làm lý do chặn route, hoặc ném lại nếu là lỗi thật.
+	 *
+	 * Không dừng request tại đây, vì middleware của nhiều route (menu, widget...) chạy trên mọi trang;
+	 * trang lỗi chỉ gửi khi route được truy cập.
+	 */
+	protected function blockByException(\Throwable $e, $request): void {
+		if ($this->blockingExceptionStatus($e) === null) {
+			$this->reportToLaravel($e);
+			throw $e;
+		}
+
+		$this->rememberBlockedMiddlewareResponse($request, $e);
+	}
+
+	/**
+	 * Mã lỗi khi exception ném trong middleware nghĩa là "chặn route này", hoặc null nếu là lỗi thật (phải ném lại).
+	 */
+	protected function blockingExceptionStatus(\Throwable $e): ?int {
+		return match (true) {
+			$e instanceof ValidationException    => $e->status,
+			$e instanceof AuthorizationException => $e->status() ?? 403,
+			method_exists($e, 'getStatusCode')   => (int)$e->getStatusCode(),
+			default                              => null,
+		};
 	}
 
 	/**

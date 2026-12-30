@@ -801,9 +801,10 @@ class Validator {
 		}
 
 		// Bảng lõi dùng $wpdb->users... (đúng cả multisite), bảng khác tự thêm prefix.
+		// Tên đầy đủ có thể bắt đầu bằng base_prefix (bảng dùng chung cho mọi site con, xem Funcs::getDBTableName()).
 		$table = in_array($table, $wpdb->tables('all', false), true)
 			? $wpdb->{$table}
-			: (str_starts_with($table, $wpdb->prefix) ? $table : $wpdb->prefix . $table);
+			: (str_starts_with($table, $wpdb->base_prefix) ? $table : $wpdb->prefix . $table);
 
 		$sql  = 'SELECT COUNT(*) FROM %i WHERE %i ' . ($value === null ? 'IS NULL' : '= %s');
 		$args = $value === null ? [$table, $column] : [$table, $column, (string)$value];

@@ -462,7 +462,8 @@ class Funcs extends BaseInstances {
 	public function _getDBTablePrefix($withWpdbPrefix = true) {
 		if ($withWpdbPrefix) {
 			global $wpdb;
-			return ($wpdb->prefix ?? 'wp_') . ($this->_env('DB_TABLE_PREFIX', true) ?: $this->_config('database.table_prefix'));
+			// base_prefix như config/database.php: trên multisite, mọi site con dùng chung bảng của plugin.
+			return ($wpdb->base_prefix ?? 'wp_') . ($this->_env('DB_TABLE_PREFIX', true) ?: $this->_config('database.table_prefix'));
 		}
 		else {
 			return ($this->_env('DB_TABLE_PREFIX', true) ?: $this->_config('database.table_prefix'));
