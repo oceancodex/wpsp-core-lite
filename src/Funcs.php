@@ -941,10 +941,8 @@ class Funcs extends BaseInstances {
 
 	public function _env($var, $addPrefix = false, $default = null) {
 		$var = $addPrefix ? $this->_getPrefixEnv() . $var : $var;
-		if (function_exists('env')) {
-			$result = env($var, $default) ?? $default;
-		}
-		elseif (function_exists('getenv')) {
+		// Không gọi env(): Lite không có hàm này, nếu có thì là của plugin khác và có thể thiếu package đi kèm.
+		if (function_exists('getenv')) {
 			// getenv() trả false (không phải null) khi biến không tồn tại.
 			$result = getenv($var);
 			$result = $result === false ? $default : $result;
