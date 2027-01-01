@@ -1492,9 +1492,9 @@ class Request implements ArrayAccess, JsonSerializable, Stringable {
 		return is_scalar($value) ? floatval($value) : $default;
 	}
 
-	/** Giá trị dạng mảng (giá trị đơn được bọc thành mảng). */
-	public function array(?string $key = null): array {
-		return Arr::wrap($this->input($key));
+	/** Giá trị dạng mảng (giá trị đơn được bọc thành mảng). Nhận cả danh sách khoá, vd: array(['name', 'email']). */
+	public function array(array|string|null $key = null): array {
+		return is_array($key) ? $this->only($key) : Arr::wrap($this->input($key));
 	}
 
 	/** Carbon nếu có, ngược lại DateTimeImmutable; null nếu rỗng hoặc sai định dạng. */

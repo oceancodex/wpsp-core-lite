@@ -420,9 +420,10 @@ class Validator {
 			'declined_if'            => $this->isDeclined($value) || !$this->otherIs($parameters),
 
 			'string'         => is_string($value) && mb_check_encoding($value, 'UTF-8'), // Database không lưu được chuỗi sai UTF-8.
-			'integer', 'int' => filter_var($value, FILTER_VALIDATE_INT) !== false && !is_bool($value),
-			'numeric'        => is_numeric($value),
-			'boolean', 'bool' => in_array($value, [true, false, 0, 1, '0', '1'], true),
+			// "strict": giá trị phải đúng kiểu, vd: "integer:strict" không nhận chuỗi "5".
+			'integer', 'int' => $other === 'strict' ? is_int($value) : filter_var($value, FILTER_VALIDATE_INT) !== false && !is_bool($value),
+			'numeric'        => is_numeric($value) && !($other === 'strict' && is_string($value)),
+			'boolean', 'bool' => in_array($value, $other === 'strict' ? [true, false] : [true, false, 0, 1, '0', '1'], true),
 			'array'          => is_array($value) && (!$parameters || !array_diff_key($value, array_flip($parameters))),
 			'date'           => $this->isDate($value),
 			'json'           => is_string($value) && json_validate($value),
@@ -436,8 +437,8 @@ class Validator {
 			'between'        => $this->sizeOf($value, $names) >= (float)$parameters[0] && $this->sizeOf($value, $names) <= (float)$parameters[1],
 			'digits'         => is_scalar($value) && ctype_digit((string)$value) && strlen((string)$value) === (int)$parameters[0],
 			'digits_between' => is_scalar($value) && ctype_digit((string)$value) && strlen((string)$value) >= (int)$parameters[0] && strlen((string)$value) <= (int)$parameters[1],
-			'in'             => is_array($value)
-				? !array_diff(array_map($this->scalar(...), $value), $parameters)
+			'in'             => is_array($value) // Chỉ nhận mảng khi trường có rule "array", giống Laravel.
+				? in_array('array', $names, true) && !array_diff(array_map($this->scalar(...), $value), $parameters)
 				: in_array($this->scalar($value), $parameters, true),
 			'not_in'         => is_array($value)
 				? !array_intersect(array_map($this->scalar(...), $value), $parameters)
