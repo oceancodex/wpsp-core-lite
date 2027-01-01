@@ -66,27 +66,48 @@ class MessageBag implements \Countable, \JsonSerializable, \Stringable {
 		return !$this->hasAny(is_array($key) ? $key : func_get_args());
 	}
 
-	/** Lỗi đầu tiên của trường (hoặc của tất cả). Không có → chuỗi rỗng. */
-	public function first($key = null): string {
-		$messages = $key === null ? $this->all() : $this->get($key);
+	/** Lỗi đầu tiên của trường (hoặc của tất cả). Không có → chuỗi rỗng. Xem $format ở get(). */
+	public function first($key = null, $format = null): string {
+		$messages = $key === null ? $this->all($format) : $this->get($key, $format);
 		$first    = $messages ? reset($messages) : '';
 
 		return (string)(is_array($first) ? reset($first) : $first);
 	}
 
-	/** Lỗi của 1 trường. Có "*" → mảng theo tên trường. */
-	public function get($key): array {
+	/**
+	 * Lỗi của 1 trường. Có "*" → mảng theo tên trường.
+	 *
+	 * $format: mẫu của từng thông báo, vd: '<li>:message</li>' (":key" là tên trường). Thông báo không được escape.
+	 */
+	public function get($key, $format = null): array {
 		if (isset($this->messages[$key]) || !str_contains((string)$key, '*')) {
-			return $this->messages[$key] ?? [];
+			return $this->transform($this->messages[$key] ?? [], $format, $key);
 		}
 
 		$pattern = '/^' . str_replace('\*', '.*', preg_quote($key, '/')) . '$/su';
-		return array_filter($this->messages, fn($name) => (bool)preg_match($pattern, (string)$name), ARRAY_FILTER_USE_KEY);
+		$found   = array_filter($this->messages, fn($name) => (bool)preg_match($pattern, (string)$name), ARRAY_FILTER_USE_KEY);
+
+		foreach ($found as $name => $messages) {
+			$found[$name] = $this->transform($messages, $format, $name);
+		}
+		return $found;
 	}
 
 	/** Mọi thông báo, không kèm tên trường. */
-	public function all(): array {
-		return array_merge(...array_values($this->messages));
+	public function all($format = null): array {
+		$all = [];
+		foreach ($this->messages as $key => $messages) {
+			$all = array_merge($all, $this->transform($messages, $format, $key));
+		}
+		return $all;
+	}
+
+	/** Đặt từng thông báo vào mẫu. */
+	protected function transform(array $messages, $format, $key): array {
+		if (!$format || $format === ':message') {
+			return $messages;
+		}
+		return array_map(fn($message) => str_replace([':message', ':key'], [$message, $key], $format), $messages);
 	}
 
 	public function messages(): array {
