@@ -419,7 +419,7 @@ class Validator {
 			'declined'               => $this->isDeclined($value),
 			'declined_if'            => $this->isDeclined($value) || !$this->otherIs($parameters),
 
-			'string'         => is_string($value),
+			'string'         => is_string($value) && mb_check_encoding($value, 'UTF-8'), // Database không lưu được chuỗi sai UTF-8.
 			'integer', 'int' => filter_var($value, FILTER_VALIDATE_INT) !== false && !is_bool($value),
 			'numeric'        => is_numeric($value),
 			'boolean', 'bool' => in_array($value, [true, false, 0, 1, '0', '1'], true),
