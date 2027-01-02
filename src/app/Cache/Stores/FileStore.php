@@ -176,7 +176,7 @@ class FileStore extends TaggableStore implements LockProvider {
 		$payload = $this->parse($contents);
 
 		if ($payload === null) {
-			$this->forget($key);
+			// Không xoá tệp hết hạn: request khác có thể vừa ghi giá trị mới vào đúng tệp này. Lần ghi sau sẽ ghi đè.
 			return ['data' => null, 'time' => null];
 		}
 

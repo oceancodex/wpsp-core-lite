@@ -2,11 +2,14 @@
 
 namespace WPSPCORELITE\App\Cache\Stores;
 
+use Closure;
 use Phpfastcache\Core\Pool\ExtendedCacheItemPoolInterface;
 use WPSPCORELITE\App\Cache\CachePrefix;
 use WPSPCORELITE\App\Cache\Contracts\Lock as LockContract;
 use WPSPCORELITE\App\Cache\Contracts\LockProvider;
+use WPSPCORELITE\App\Cache\Exceptions\LockTimeoutException;
 use WPSPCORELITE\App\Cache\Locks\CacheLock;
+use WPSPCORELITE\App\Cache\Locks\TransientLock;
 
 /**
  * Cache store on phpfastcache v8/v9 (Files, Sqlite, Redis, Predis, Memcached, Apcu...).
@@ -22,6 +25,9 @@ use WPSPCORELITE\App\Cache\Locks\CacheLock;
  *
  * - "clear" flush (Files, Sqlite, Leveldb): the pool path is always "{path}/{prefix}",
  *   so the folder belongs to this plugin only and clear() is safe.
+ *
+ * phpfastcache has no atomic "add" on any driver, so locks are rows of the WordPress options table (TransientLock),
+ * and add() / increment() run under such a lock.
  */
 class PhpFastCacheStore extends TaggableStore implements LockProvider {
 
@@ -109,17 +115,24 @@ class PhpFastCacheStore extends TaggableStore implements LockProvider {
 	}
 
 	/**
-	 * Store an item only if it does not exist yet (not atomic across processes).
+	 * Store an item only if it doesn't exist (atomic: runs under a short lock).
 	 */
 	public function add($key, $value, $seconds): bool {
-		if ($this->pool->hasItem($this->itemKey($key))) {
-			return false;
-		}
-
-		return $this->put($key, $value, $seconds);
+		// Không lấy được khoá thì coi như chưa thêm.
+		return $this->whileLocked(
+			$key,
+			fn() => !$this->pool->hasItem($this->itemKey($key)) && $this->put($key, $value, $seconds),
+			fn() => false
+		);
 	}
 
 	public function increment($key, $value = 1): int|bool {
+		$callback = fn() => $this->incrementItem($key, $value);
+
+		return $this->whileLocked($key, $callback, $callback);
+	}
+
+	protected function incrementItem($key, $value): int|bool {
 		$item = $this->pool->getItem($this->itemKey($key));
 
 		if (!$item->isHit()) {
@@ -185,7 +198,14 @@ class PhpFastCacheStore extends TaggableStore implements LockProvider {
 	}
 
 	public function lock($name, $seconds = 0, $owner = null): LockContract {
-		return new CacheLock($this, $name, $seconds, $owner);
+		global $wpdb;
+
+		// Chạy không có WordPress (public/index.php, PHPUnit).
+		if (!$wpdb) {
+			return new CacheLock($this, $name, $seconds, $owner);
+		}
+
+		return new TransientLock($this->lockTable(), $this->prefix . 'pfc_lock' . CachePrefix::SEPARATOR, $name, $seconds, $owner);
 	}
 
 	public function restoreLock($name, $owner): LockContract {
@@ -207,6 +227,27 @@ class PhpFastCacheStore extends TaggableStore implements LockProvider {
 	/*
 	 *
 	 */
+
+	/** Multisite: mọi site dùng chung nơi lưu của phpfastcache nên khoá cũng phải nằm chung một bảng. */
+	protected function lockTable(): string {
+		global $wpdb;
+
+		return function_exists('is_multisite') && is_multisite()
+			? $wpdb->get_blog_prefix(get_main_site_id(get_main_network_id())) . 'options'
+			: $wpdb->options;
+	}
+
+	/**
+	 * $onTimeout: chạy khi request khác giữ khoá quá lâu.
+	 */
+	protected function whileLocked($key, Closure $callback, Closure $onTimeout): mixed {
+		try {
+			return $this->lock('incr:' . $key, 10)->betweenBlockedAttemptsSleepFor(10)->block(3, $callback);
+		}
+		catch (LockTimeoutException $e) {
+			return $onTimeout();
+		}
+	}
 
 	protected function itemKey($key): string {
 		$base = $this->prefix . $this->namespaceSegment();

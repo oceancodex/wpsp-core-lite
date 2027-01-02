@@ -274,7 +274,7 @@ Cache::putMany([
 
 ### `add($key, $value, $ttl = null)`
 
-Chỉ ghi khi key **chưa có**, trả `true` nếu ghi được. Có TTL thì thao tác là **atomic** trên `transient` (`INSERT IGNORE` hoặc `wp_cache_add`), `object` (`wp_cache_add`) và `file` (flock): giữa nhiều request đồng thời, chỉ đúng một request nhận `true`.
+Chỉ ghi khi key **chưa có**, trả `true` nếu ghi được. Có TTL thì thao tác là **atomic** trên `transient` (`INSERT IGNORE` hoặc `wp_cache_add`), `object` (`wp_cache_add`), `file` (flock) và `phpfastcache` (chạy dưới lock ngắn): giữa nhiều request đồng thời, chỉ đúng một request nhận `true`.
 
 ```php
 if (Cache::add('welcome_mail_sent_' . $userId, 1, DAY_IN_SECONDS)) {
@@ -282,7 +282,7 @@ if (Cache::add('welcome_mail_sent_' . $userId, 1, DAY_IN_SECONDS)) {
 }
 ```
 
-Không truyền TTL thì `add()` đọc rồi ghi, nên **không** atomic. Trên phpfastcache, `add()` cũng không atomic; cần chắc chắn thì dùng `lock()` (mục 9).
+Không truyền TTL thì `add()` đọc rồi ghi, nên **không** atomic.
 
 ### `forever($key, $value)`
 
@@ -307,7 +307,7 @@ Cache::decrement('credits_' . $userId);  // giảm 1
 | `transient` | Có, chạy dưới lock ngắn (`atomic_increments` = `true`) |
 | `object` | Có (`wp_cache_incr`). WordPress core không cho giảm dưới 0 |
 | `file` | Có (flock) |
-| `phpfastcache` | Không |
+| `phpfastcache` | Có, chạy dưới lock ngắn trong `wp_options` |
 
 ### `touch($key, $ttl = null)`
 
@@ -523,7 +523,7 @@ add_action('plugin_a_export_csv', function (string $owner) {
 | `transient` / `object` có Redis/Memcached drop-in | Có (`wp_cache_add`) | không hết hạn |
 | `object` không có drop-in | Chỉ trong một request | — |
 | `file` | Có (flock) | không hết hạn |
-| `phpfastcache` | Không (đọc rồi ghi) | không hết hạn |
+| `phpfastcache` | Có (`INSERT IGNORE` vào `wp_options`) | hết hạn sau 86400s |
 | `array` | Chỉ trong một request | — |
 
 Luôn đặt số giây cho lock, lớn hơn thời gian chạy dự kiến, để một request chết giữa chừng không giữ lock mãi. Tên lock tự tách theo plugin: `lock('import')` của Plugin A và Plugin B là hai lock khác nhau.
@@ -987,7 +987,7 @@ add_action('plugins_loaded', function () {
 - **Giá trị lớn** (từ khoảng 100 KB) nên dùng store `file` hoặc Redis thay vì transient trong `wp_options`.
 - **TTL `0` hoặc thời điểm đã qua** sẽ xoá key; không truyền TTL nghĩa là vĩnh viễn.
 - **Đọc tags đúng thứ tự** như khi ghi; `tags(['a','b'])` khác `tags(['b','a'])`.
-- **Atomic:** `add()` có TTL, `increment()` và `lock()` an toàn giữa nhiều request trên `transient`, `object` (có drop-in) và `file`. Trên `phpfastcache` thì không.
+- **Atomic:** `add()` có TTL, `increment()` và `lock()` an toàn giữa nhiều request trên `transient`, `object` (có drop-in), `file` và `phpfastcache`.
 - **`object` không có drop-in** chỉ giữ dữ liệu trong một request; khi đó dùng `transient`.
 - **Plugin không có phpfastcache** không được đặt store phpfastcache làm `default`, kể cả khi plugin khác trên site đã cài nó.
 - **Prefix** đặt một lần và không đổi; đổi prefix tức là toàn bộ cache cũ bị bỏ qua (tự hết hạn).
