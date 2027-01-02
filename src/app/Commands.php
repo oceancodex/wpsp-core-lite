@@ -88,7 +88,8 @@ class Commands {
 	 * Thêm thư mục / class / object. Nạp lười cho tới khi cần.
 	 */
 	public function register($commands) {
-		foreach ((array)$commands as $command) {
+		// (array)$object tách object thành các thuộc tính của nó.
+		foreach (is_array($commands) ? $commands : [$commands] as $command) {
 			$this->pending[] = $command;
 		}
 
@@ -272,12 +273,16 @@ class Commands {
 	 * Lấy kết quả: output() (text thuần) hoặc outputHtml() (giữ màu).
 	 */
 	public function call($name = null, array $parameters = []) {
-		$tokens = $this->parametersToTokens($parameters);
+		[$tokens, $parameters] = $this->splitParameters($parameters);
 
 		if ($name !== null && $name !== '') {
 			if (!in_array($name, ['list', 'help'], true)) {
 				array_unshift($tokens, '--no-interaction');
 			}
+			else {
+				array_push($tokens, ...array_map('strval', array_values($parameters)));
+			}
+
 			array_unshift($tokens, $name);
 		}
 
@@ -287,7 +292,7 @@ class Commands {
 
 		ob_start();
 		try {
-			return $this->dispatch($tokens);
+			return $this->dispatch($tokens, $parameters);
 		}
 		finally {
 			$this->lastOutput = ob_get_clean();
@@ -299,13 +304,13 @@ class Commands {
 	 * Chạy và in trực tiếp, ném exception (dùng cho $this->call() bên trong command).
 	 */
 	public function runCommand($name, array $parameters = []) {
-		return $this->find($name)->run($this->parametersToTokens($parameters));
+		return $this->find($name)->run(...$this->splitParameters($parameters));
 	}
 
 	/**
 	 * Logic chung của terminal: tách tên command, list/help, render lỗi.
 	 */
-	protected function dispatch(array $tokens) {
+	protected function dispatch(array $tokens, array $parameters = []) {
 		$name = null;
 		foreach ($tokens as $i => $token) {
 			if ($token === '--') break;
@@ -328,11 +333,12 @@ class Commands {
 					$this->renderList();
 					return 0;
 				}
-				$name   = $tokens[0];
-				$tokens = ['--help'];
+				$name       = $tokens[0];
+				$tokens     = ['--help'];
+				$parameters = [];
 			}
 
-			return $this->find($name)->run($tokens);
+			return $this->find($name)->run($tokens, $parameters);
 		}
 		catch (\Throwable $e) {
 			$this->renderException($e);
@@ -384,27 +390,21 @@ class Commands {
 		fwrite(STDERR, $text);
 	}
 
-	protected function parametersToTokens(array $parameters) {
+	/**
+	 * Tách tham số truyền bằng mảng thành [viết như trên terminal, có tên]:
+	 *   ['make', '--force', 'role' => 'editor', '--limit' => 5]  →  [['make', '--force'], ['role' => 'editor', '--limit' => 5]]
+	 */
+	protected function splitParameters(array $parameters) {
 		$tokens = [];
 
 		foreach ($parameters as $key => $value) {
-			if (is_int($key) || strpos($key, '-') !== 0) {
+			if (is_int($key)) {
 				foreach ((array)$value as $v) $tokens[] = (string)$v;
-				continue;
-			}
-			if ($value === true) {
-				$tokens[] = $key;
-				continue;
-			}
-			if ($value === false || $value === null) {
-				continue;
-			}
-			foreach ((array)$value as $v) {
-				$tokens[] = strpos($key, '--') === 0 ? $key . '=' . $v : $key . $v;
+				unset($parameters[$key]);
 			}
 		}
 
-		return $tokens;
+		return [$tokens, $parameters];
 	}
 
 	/*

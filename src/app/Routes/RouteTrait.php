@@ -3,6 +3,7 @@
 namespace WPSPCORELITE\App\Routes;
 
 use WPSPCORELITE\App\Auth\Access\AuthorizationException;
+use WPSPCORELITE\App\Database\ModelNotFoundException;
 use WPSPCORELITE\App\Http\Exceptions\ThrottleRequestsException;
 use WPSPCORELITE\App\Http\FormRequest;
 use WPSPCORELITE\App\Http\Middleware\ThrottleRequests;
@@ -3240,7 +3241,66 @@ trait RouteTrait {
 		$status = $this->getResponseStatusCode($e);
 		$title  = get_status_header_desc($status);
 
-		$this->abortWithStatus($e->getMessage() ?: $title, $status, $status . ' - ' . $title);
+		// Mã WordPress không biết (vd: 419): không khai báo thì status_header() bỏ qua và trang lỗi mang mã 200.
+		if ($title === '') {
+			$title = $GLOBALS['wp_header_to_desc'][$status] = $status === 419 ? 'Page Expired' : 'Error';
+		}
+
+		$this->sendOwnErrorPage($e, $status);
+
+		$this->abortWithStatus(
+			$e->getMessage() ?: $title,
+			$status,
+			$status . ' - ' . $title,
+			method_exists($e, 'getHeaders') ? (array)$e->getHeaders() : []
+		);
+	}
+
+	/**
+	 * Exception có method render() (giống Laravel), vd: các class trong App\Exceptions của plugin → gửi trang lỗi đó rồi dừng.
+	 *
+	 * render() tự in nội dung, hoặc trả về chuỗi, view, mảng (JSON), \WP_HTTP_Response.
+	 */
+	protected function sendOwnErrorPage(\Throwable $e, int $status): void {
+		if ($this->runningInternalRestRequest || !method_exists($e, 'render') || !$this->canShowErrorPage()) {
+			return;
+		}
+
+		// Mã lỗi mặc định, render() có thể gửi mã khác. Route REST đã đặt sẵn Content-Type JSON.
+		if (!headers_sent()) {
+			status_header($status);
+
+			if (!$this->funcs->_wantsJson()) {
+				header('Content-Type: text/html; charset=UTF-8');
+			}
+		}
+
+		try {
+			$result = $e->render($this->resolveCurrentRequest());
+			$html   = $this->returnedHtml($result);
+		}
+		catch (\Throwable $renderException) {
+			$this->reportException($renderException); // Trang lỗi riêng bị lỗi → dùng trang lỗi chung.
+			return;
+		}
+
+		if (is_array($result)) {
+			wp_send_json($result, $status);
+		}
+
+		if ($result instanceof \WP_HTTP_Response) {
+			$this->sendHttpResponse($result);
+		}
+
+		echo $html;
+		exit;
+	}
+
+	/**
+	 * Cron và dòng lệnh không có trang nào để hiện: lỗi được ném lại và ghi log như bình thường.
+	 */
+	protected function canShowErrorPage(): bool {
+		return PHP_SAPI !== 'cli' && !wp_doing_cron();
 	}
 
 	/**
@@ -3534,6 +3594,14 @@ trait RouteTrait {
 		if ($e instanceof ValidationException) {
 			$this->respondValidationFailure($e);
 		}
+
+		if (!$this->canShowErrorPage() || $this->getResponseStatusCode($e) === null) {
+			return;
+		}
+
+		$this->dropMiddlewareCacheHeaders();
+		$this->pluginExceptionHandler()?->report($e);
+		$this->renderBlockingException($e);
 	}
 
 	/**
@@ -3543,9 +3611,16 @@ trait RouteTrait {
 	 * trang lỗi chỉ gửi khi route được truy cập.
 	 */
 	protected function blockByException(\Throwable $e, $request): void {
-		if ($this->blockingExceptionStatus($e) === null) {
+		$status = $this->blockingExceptionStatus($e);
+
+		if ($status === null) {
 			$this->reportToLaravel($e);
 			throw $e;
+		}
+
+		// Trang lỗi có thể không bao giờ được gửi → lỗi 5xx phải ghi log ngay.
+		if ($status >= 500 && !method_exists($e, 'getStatusCode')) {
+			$this->reportException($e);
 		}
 
 		$this->rememberBlockedMiddlewareResponse($request, $e);
@@ -3558,8 +3633,13 @@ trait RouteTrait {
 		return match (true) {
 			$e instanceof ValidationException    => $e->status,
 			$e instanceof AuthorizationException => $e->status() ?? 403,
+			$e instanceof ModelNotFoundException => 404,
 			method_exists($e, 'getStatusCode')   => (int)$e->getStatusCode(),
-			default                              => null,
+			isset($e->statusCode)                => (int)$e->statusCode,
+
+			// Exception có trang lỗi riêng nhưng không khai báo mã, vd: QueryException của plugin.
+			method_exists($e, 'render') && $this->canShowErrorPage() => 500,
+			default                                                  => null,
 		};
 	}
 

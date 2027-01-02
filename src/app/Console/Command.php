@@ -19,11 +19,11 @@ use WPSPCORELITE\App\Commands;
  *   {name}          argument bắt buộc
  *   {name?}         argument tuỳ chọn
  *   {name=foo}      argument tuỳ chọn có giá trị mặc định
- *   {name*}         argument dạng mảng (bắt buộc), {name?*} (tuỳ chọn)
+ *   {name*}         argument dạng mảng (bắt buộc), {name?*} (tuỳ chọn), {name=*a,b} (mặc định ['a', 'b'])
  *   {--flag}        option dạng cờ (true/false)
  *   {--opt=}        option nhận giá trị (mặc định null)
  *   {--opt=foo}     option nhận giá trị, mặc định "foo"
- *   {--opt=*}       option nhận nhiều giá trị
+ *   {--opt=*}       option nhận nhiều giá trị, {--opt=*a,b} (mặc định ['a', 'b'])
  *   {--P|opt=}      option có shortcut -P
  *   {... : Mô tả}   mô tả cho argument/option
  */
@@ -49,6 +49,9 @@ abstract class Command {
 
 	protected $arguments = [];
 	protected $options   = [];
+
+	/** @var array Option dạng mảng đã có giá trị trên dòng lệnh. */
+	protected $givenOptions = [];
 
 	public function __construct() {
 		$this->parseSignature($this->signature);
@@ -178,6 +181,12 @@ abstract class Command {
 			$def['required'] = false;
 			$token           = substr($token, 0, -1);
 		}
+		elseif (preg_match('/^(.+?)=\*(.+)$/s', $token, $m)) {
+			$def['required'] = false;
+			$def['array']    = true;
+			$def['default']  = preg_split('/,\s?/', $m[2]);
+			$token           = $m[1];
+		}
 		elseif (strpos($token, '=') !== false) {
 			[$token, $default] = explode('=', $token, 2);
 			$def['required'] = false;
@@ -201,6 +210,12 @@ abstract class Command {
 			$def['default']     = [];
 			$token              = substr($token, 0, -2);
 		}
+		elseif (preg_match('/^(.+?)=\*(.+)$/s', $token, $m)) {
+			$def['acceptValue'] = true;
+			$def['array']       = true;
+			$def['default']     = preg_split('/,\s?/', $m[2]);
+			$token              = $m[1];
+		}
 		elseif (strpos($token, '=') !== false) {
 			[$token, $default] = explode('=', $token, 2);
 			$def['acceptValue'] = true;
@@ -221,10 +236,10 @@ abstract class Command {
 	 */
 
 	/**
-	 * Chạy command với danh sách token (argv sau tên command).
+	 * Chạy command với danh sách token (argv sau tên command) và các tham số có tên: ['name' => 'Post', '--force' => true].
 	 */
-	public function run(array $tokens) {
-		$this->bind($tokens);
+	public function run(array $tokens, array $parameters = []) {
+		$this->bind($tokens, $parameters);
 
 		if ($this->option('help')) {
 			$this->printHelp();
@@ -252,7 +267,7 @@ abstract class Command {
 		throw $message instanceof \Throwable ? $message : new ManuallyFailedException((string)$message);
 	}
 
-	protected function bind(array $tokens) {
+	protected function bind(array $tokens, array $parameters = []) {
 		// Option toàn cục.
 		$globals = [
 			'help'           => ['description' => 'Display help for the given command', 'shortcut' => 'h', 'acceptValue' => false, 'array' => false, 'default' => false],
@@ -270,6 +285,9 @@ abstract class Command {
 		foreach ($this->optionDefs as $name => $def) {
 			$this->options[$name] = $def['default'];
 		}
+
+		$this->givenOptions = [];
+		$named              = $this->bindNamed($parameters);
 
 		$positional = [];
 		$parseOpts  = true;
@@ -294,14 +312,20 @@ abstract class Command {
 				continue;
 			}
 
-			// -s / -s value / -svalue
+			// -s / -s value / -svalue / -abc (nhiều cờ) / -absvalue
 			if ($parseOpts && strlen($token) > 1 && $token[0] === '-' && !is_numeric($token)) {
-				$short = $token[1];
-				$value = strlen($token) > 2 ? ltrim(substr($token, 2), '=') : null;
-				if (!isset($this->shortcuts[$short])) {
-					throw new \InvalidArgumentException("The \"-{$short}\" option does not exist.");
+				for ($rest = substr($token, 1); $rest !== '';) {
+					$name = $this->optionOfShortcut($rest[0]);
+					$rest = substr($rest, 1);
+
+					// Cờ không nhận giá trị: các ký tự sau là những option viết tắt khác.
+					if ($rest !== '' && ($rest[0] === '=' || $this->optionDefs[$name]['acceptValue'])) {
+						$this->setOption($name, ltrim($rest, '='), $tokens, $i);
+						break;
+					}
+
+					$this->setOption($name, null, $tokens, $i);
 				}
-				$this->setOption($this->shortcuts[$short], $value, $tokens, $i);
 				continue;
 			}
 
@@ -310,7 +334,10 @@ abstract class Command {
 
 		// Gán argument theo thứ tự.
 		foreach ($this->argumentDefs as $name => $def) {
-			if ($def['array']) {
+			if (isset($named[$name])) {
+				$this->arguments[$name] = $def['array'] ? (array)$named[$name] : $named[$name];
+			}
+			elseif ($def['array']) {
 				$this->arguments[$name] = $positional ?: $def['default'];
 				$positional             = [];
 			}
@@ -337,12 +364,43 @@ abstract class Command {
 		}
 	}
 
-	protected function setOption($name, $value, array $tokens, &$i) {
-		if (!isset($this->optionDefs[$name])) {
-			throw new \InvalidArgumentException("The \"--{$name}\" option does not exist.");
+	/**
+	 * Gán option truyền theo tên và trả về các argument truyền theo tên. Giá trị giữ nguyên kiểu, không đọc như trên terminal:
+	 * ['name' => '--force'] là giá trị của "name", không phải option.
+	 */
+	protected function bindNamed(array $parameters): array {
+		$arguments = [];
+
+		foreach ($parameters as $key => $value) {
+			if (strpos($key, '-') !== 0) {
+				if (!isset($this->argumentDefs[$key])) {
+					throw new \InvalidArgumentException("The \"{$key}\" argument does not exist.");
+				}
+				$arguments[$key] = $value;
+				continue;
+			}
+
+			$name = strpos($key, '--') === 0 ? substr($key, 2) : $this->optionOfShortcut(substr($key, 1));
+			$def  = $this->optionDef($name);
+
+			if ($value !== null && $value !== false) {
+				$this->options[$name] = $def['array'] ? (array)$value : $value;
+			}
 		}
 
-		$def = $this->optionDefs[$name];
+		return $arguments;
+	}
+
+	protected function optionOfShortcut($short) {
+		return $this->shortcuts[$short] ?? throw new \InvalidArgumentException("The \"-{$short}\" option does not exist.");
+	}
+
+	protected function optionDef($name) {
+		return $this->optionDefs[$name] ?? throw new \InvalidArgumentException("The \"--{$name}\" option does not exist.");
+	}
+
+	protected function setOption($name, $value, array $tokens, &$i) {
+		$def = $this->optionDef($name);
 
 		if (!$def['acceptValue']) {
 			if ($value !== null) {
@@ -359,7 +417,9 @@ abstract class Command {
 
 		if ($def['array']) {
 			if ($value !== null) {
-				$this->options[$name][] = $value;
+				// Giá trị đầu tiên thay cho danh sách mặc định.
+				$this->options[$name]      = isset($this->givenOptions[$name]) ? [...$this->options[$name], $value] : [$value];
+				$this->givenOptions[$name] = true;
 			}
 		}
 		else {
@@ -646,7 +706,7 @@ abstract class Command {
 		}
 		$width = max(array_map('strlen', $labels)) + 2;
 		foreach ($this->optionDefs as $name => $def) {
-			$default = $def['acceptValue'] && $def['default'] !== null && $def['default'] !== [] ? $this->color(' [default: "' . $def['default'] . '"]', 'yellow') : '';
+			$default = $def['acceptValue'] && $def['default'] !== null && $def['default'] !== [] ? $this->color(' [default: "' . (is_array($def['default']) ? implode(',', $def['default']) : $def['default']) . '"]', 'yellow') : '';
 			$this->line('  ' . $this->color(str_pad($labels[$name], $width), 'green') . $def['description'] . $default);
 		}
 	}

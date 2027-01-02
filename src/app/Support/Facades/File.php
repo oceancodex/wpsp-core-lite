@@ -113,6 +113,11 @@ abstract class File extends BaseInstances {
 	}
 
 	public static function __callStatic($method, $arguments) {
+		// Class con của plugin khai báo wpspInstance(). Không có = gọi nhầm class của core, bỏ qua thì hàm này tự gọi lại mãi.
+		if ($method === 'wpspInstance') {
+			throw new \RuntimeException('Use the ' . substr(strrchr(self::class, '\\'), 1) . ' facade of your plugin (App\Widen\Support\Facades) instead of [' . static::class . '].');
+		}
+
 		// Gọi thẳng facade của core (không qua class con của plugin) => dùng instance chung,
 		// không cần wpspInstance() / funcs.
 		if (static::class === self::class) {
