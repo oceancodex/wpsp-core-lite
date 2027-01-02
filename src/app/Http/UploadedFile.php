@@ -35,6 +35,7 @@ class UploadedFile extends SplFileInfo {
 		'application/vnd.oasis.opendocument.text'                                   => 'odt', 'application/vnd.oasis.opendocument.spreadsheet' => 'ods',
 		'application/vnd.oasis.opendocument.presentation'                           => 'odp', 'application/epub+zip' => 'epub',
 		'font/woff'                                                                 => 'woff', 'font/woff2' => 'woff2', 'font/ttf' => 'ttf', 'font/otf' => 'otf',
+		'application/octet-stream'                                                  => 'bin',
 		'application/wasm'                                                          => 'wasm', 'application/x-yaml' => 'yaml', 'application/sql' => 'sql',
 	];
 
@@ -129,9 +130,12 @@ class UploadedFile extends SplFileInfo {
 		return static::$mimeExtensions[(string)$this->mimeType] ?? null;
 	}
 
-	/** Phần mở rộng theo nội dung thật, fallback phần mở rộng phía client. */
+	/**
+	 * Phần mở rộng theo nội dung thật, '' nếu không nhận ra.
+	 * Không dùng phần mở rộng phía client: tệp .php gửi lên sẽ được store() lưu thành .php.
+	 */
 	public function extension(): string {
-		return $this->guessExtension() ?? $this->getClientOriginalExtension();
+		return $this->guessExtension() ?? '';
 	}
 
 	public function getSize(): int|false {
@@ -205,7 +209,7 @@ class UploadedFile extends SplFileInfo {
 		return $content;
 	}
 
-	/** Tên ngẫu nhiên + extension; truyền $path để nhận về "path/tên". */
+	/** Tên ngẫu nhiên + extension() nếu nhận ra loại tệp; truyền $path để nhận về "path/tên". */
 	public function hashName(?string $path = null): string {
 		$ext  = $this->extension();
 		$name = bin2hex(random_bytes(20)) . ($ext !== '' ? '.' . $ext : '');

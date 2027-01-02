@@ -184,6 +184,12 @@ class Validator {
 	/** @var array<string, string[]>|null null = chưa chạy */
 	protected ?array $errors = null;
 
+	/** Lỗi sau khi kiểm tra xong. after() và nơi gọi thêm lỗi được: $validator->errors()->add('email', '...'). */
+	protected ?MessageBag $messageBag = null;
+
+	/** @var callable[] */
+	protected array $after = [];
+
 	/** Trường được khai báo rule và có trong dữ liệu. */
 	protected array $validated = [];
 
@@ -206,7 +212,7 @@ class Validator {
 		if ($this->errors === null) {
 			$this->run();
 		}
-		return $this->errors === [];
+		return $this->messageBag ? $this->messageBag->isEmpty() : $this->errors === [];
 	}
 
 	public function fails(): bool {
@@ -215,13 +221,38 @@ class Validator {
 
 	public function errors(): MessageBag {
 		$this->passes();
-		return new MessageBag($this->errors);
+		return $this->messageBag ?? new MessageBag($this->errors);
+	}
+
+	/**
+	 * Kiểm tra thêm sau khi mọi rule đã chạy, kể cả khi đã có lỗi:
+	 *
+	 *     $validator->after(fn($validator) => $validator->errors()->add('email', 'Email đã bị khoá.'));
+	 *
+	 * $callback: một callable, hoặc mảng gồm callable và object có after() hay __invoke().
+	 */
+	public function after($callback): static {
+		if (is_array($callback) && !is_callable($callback)) {
+			foreach ($callback as $item) {
+				$this->after(is_object($item) && method_exists($item, 'after') ? $item->after(...) : $item);
+			}
+			return $this;
+		}
+
+		$this->after[] = $callback;
+
+		// Đã kiểm tra xong từ trước: lần sau kiểm tra lại từ đầu.
+		if ($this->messageBag) {
+			$this->errors = $this->messageBag = null;
+		}
+
+		return $this;
 	}
 
 	/** @throws ValidationException */
 	public function validate(): array {
 		if ($this->fails()) {
-			throw ValidationException::withMessages($this->errors);
+			throw ValidationException::withMessages($this->errors()->toArray());
 		}
 		return $this->validated;
 	}
@@ -229,6 +260,17 @@ class Validator {
 	/** @throws ValidationException */
 	public function validated(): array {
 		return $this->validate();
+	}
+
+	/**
+	 * Dữ liệu hợp lệ: safe()->only(['name']), safe()->except('role'), safe(['name']).
+	 *
+	 * @throws ValidationException
+	 */
+	public function safe(?array $keys = null): ValidatedInput|array {
+		$input = new ValidatedInput($this->validated());
+
+		return $keys === null ? $input : $input->only($keys);
 	}
 
 	/*
@@ -252,6 +294,12 @@ class Validator {
 
 		if (!$this->errors) {
 			$this->collectValidated($checked);
+		}
+
+		$this->messageBag = new MessageBag($this->errors);
+
+		foreach ($this->after as $callback) {
+			$callback($this);
 		}
 	}
 

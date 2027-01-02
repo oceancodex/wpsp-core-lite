@@ -879,7 +879,7 @@ class Request implements ArrayAccess, JsonSerializable, Stringable {
 	 * ================================================================== */
 
 	/**
-	 * $proxies: IP / CIDR, hoặc 'REMOTE_ADDR' / '*' (tin mọi kết nối trực tiếp), 'PRIVATE_SUBNETS'.
+	 * $proxies: IP / CIDR, hoặc 'REMOTE_ADDR' / '*' (tin mọi kết nối trực tiếp), 'PRIVATE_SUBNETS' / 'private_ranges' (mạng nội bộ).
 	 * $trustedHeaderSet: tổ hợp HEADER_* (mặc định: tất cả).
 	 */
 	public static function setTrustedProxies(array $proxies, int $trustedHeaderSet = -1): void {
@@ -911,8 +911,8 @@ class Request implements ArrayAccess, JsonSerializable, Stringable {
 			if ($proxy === 'REMOTE_ADDR' || $proxy === '*') {
 				if ($remote = $this->server->get('REMOTE_ADDR')) $list[] = (string)$remote;
 			}
-			elseif ($proxy === 'PRIVATE_SUBNETS') {
-				array_push($list, ...IpUtils::PRIVATE_SUBNETS);
+			elseif ($proxy === 'PRIVATE_SUBNETS' || $proxy === 'private_ranges') {
+				array_push($list, ...IpUtils::PRIVATE_RANGES);
 			}
 			else {
 				$list[] = (string)$proxy;

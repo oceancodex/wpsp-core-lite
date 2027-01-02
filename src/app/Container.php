@@ -313,7 +313,10 @@ class Container implements \ArrayAccess {
 		};
 	}
 
-	protected function resolve($abstract, array $parameters = []) {
+	/**
+	 * $raiseEvents = false: không gọi callback của resolving() / afterResolving().
+	 */
+	protected function resolve($abstract, array $parameters = [], $raiseEvents = true) {
 		$abstract = $this->getAlias($abstract);
 
 		if (isset($this->instances[$abstract]) && !$parameters) {
@@ -338,8 +341,8 @@ class Container implements \ArrayAccess {
 				$object = $this->build($concrete);
 			}
 			else {
-				// interface => class, hoặc chuỗi binding.
-				$object = $this->make($concrete, $parameters);
+				// interface => class, hoặc chuỗi binding. Callback chỉ chạy một lần, cho $abstract ở bên dưới.
+				$object = $this->resolve($concrete, $parameters, false);
 			}
 
 			foreach ($this->extenders[$abstract] ?? [] as $extender) {
@@ -355,7 +358,9 @@ class Container implements \ArrayAccess {
 			$this->instances[$abstract] = $object;
 		}
 
-		$this->fireResolvingCallbacks($abstract, $object);
+		if ($raiseEvents) {
+			$this->fireResolvingCallbacks($abstract, $object);
+		}
 
 		$this->resolved[$abstract] = true;
 
@@ -484,10 +489,19 @@ class Container implements \ArrayAccess {
 			$name = $parameter->getName();
 
 			// ...$parameters: ghi đè theo tên, hoặc nhận mọi giá trị không có tên còn lại (giống Laravel).
+			// Không có giá trị nào thì lấy từ container, binding có thể trả về mảng: fn() => [new A(), new B()].
 			if ($parameter->isVariadic()) {
 				$rest = array_key_exists($name, $overrides)
 					? (array)$overrides[$name]
 					: array_filter(array_diff_key($overrides, $used), 'is_int', ARRAY_FILTER_USE_KEY);
+				if (!$rest && !array_key_exists($name, $overrides) && ($class = $this->getParameterClassName($parameter)) !== null) {
+					try {
+						$rest = $this->make($class);
+						$rest = is_array($rest) ? $rest : [$rest];
+					}
+					catch (ContainerException) {}
+				}
+
 				array_push($args, ...array_values($rest));
 				break;
 			}

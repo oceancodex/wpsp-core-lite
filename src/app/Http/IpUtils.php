@@ -8,17 +8,36 @@ namespace WPSPCORELITE\App\Http;
  */
 final class IpUtils {
 
+	/**
+	 * Các dải IP mà máy chủ không nên kết nối tới. Có cả những địa chỉ người ngoài dùng được (vd: "::ffff:0:0/96"),
+	 * nên KHÔNG dùng làm danh sách proxy tin cậy: dùng PRIVATE_RANGES.
+	 */
 	public const PRIVATE_SUBNETS = [
-		'127.0.0.0/8', '10.0.0.0/8', '192.168.0.0/16', '172.16.0.0/12', '169.254.0.0/16',
-		'0.0.0.0/8', '240.0.0.0/4', '::1/128', 'fc00::/7', 'fe80::/10', '::ffff:0:0/96', '::/128',
+		'127.0.0.0/8', '10.0.0.0/8', '192.168.0.0/16', '172.16.0.0/12', '169.254.0.0/16', '100.64.0.0/10',
+		'192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '198.18.0.0/15', '0.0.0.0/8', '240.0.0.0/4',
+		'::1/128', 'fc00::/7', 'fe80::/10', 'fec0::/10', '::ffff:0:0/96', '::/96',
+		'2002::/16', '2001::/32', '2001:db8::/32', '2001:2::/48', '64:ff9b::/96', '64:ff9b:1::/48',
+	];
+
+	/** Mạng nội bộ, nơi có thể đặt reverse proxy phía trước website. */
+	public const PRIVATE_RANGES = [
+		'127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10',
+		'::1/128', 'fc00::/7', 'fe80::/10',
 	];
 
 	private static array $cache = [];
 
 	/** $ips: một IP / CIDR, hoặc danh sách. */
 	public static function checkIp(string $requestIp, string|array $ips): bool {
+		$bin = @inet_pton($requestIp);
+
+		// "::ffff:1.2.3.4" (máy chủ nghe cả IPv4 và IPv6) là địa chỉ IPv4 1.2.3.4.
+		$ip4 = $bin !== false && strlen($bin) === 16 && str_starts_with($bin, "\0\0\0\0\0\0\0\0\0\0\xFF\xFF")
+			? inet_ntop(substr($bin, 12))
+			: null;
+
 		foreach ((array)$ips as $ip) {
-			if (self::matches($requestIp, (string)$ip)) return true;
+			if (self::matches($requestIp, (string)$ip) || ($ip4 && self::matches($ip4, (string)$ip))) return true;
 		}
 		return false;
 	}

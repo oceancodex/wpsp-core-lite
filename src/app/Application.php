@@ -799,14 +799,14 @@ class Application extends Container {
 		}
 	}
 
-	public function make($abstract, array $parameters = []) {
+	protected function resolve($abstract, array $parameters = [], $raiseEvents = true) {
 		$abstract = $this->getAlias($abstract);
 
 		if (isset($this->deferredServices[$abstract]) && !isset($this->instances[$abstract])) {
 			$this->loadDeferredProvider($abstract);
 		}
 
-		return parent::make($abstract, $parameters);
+		return parent::resolve($abstract, $parameters, $raiseEvents);
 	}
 
 	public function bound($abstract) {
