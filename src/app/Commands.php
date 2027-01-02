@@ -311,29 +311,20 @@ class Commands {
 	 * Logic chung của terminal: tách tên command, list/help, render lỗi.
 	 */
 	protected function dispatch(array $tokens, array $parameters = []) {
-		$name = null;
-		foreach ($tokens as $i => $token) {
-			if ($token === '--') break;
-			if ($token === '' || $token[0] !== '-') {
-				$name = $token;
-				unset($tokens[$i]);
-				break;
-			}
-		}
-		$tokens = array_values($tokens);
+		$name = $this->shiftArgument($tokens);
 
 		try {
 			if ($name === null || $name === 'list') {
-				$this->renderList($name === 'list' ? ($tokens[0] ?? null) : null);
+				$this->renderList($name === 'list' ? $this->shiftArgument($tokens) : null);
 				return 0;
 			}
 
 			if ($name === 'help') {
-				if (!isset($tokens[0])) {
+				$name = $this->shiftArgument($tokens);
+				if ($name === null) {
 					$this->renderList();
 					return 0;
 				}
-				$name       = $tokens[0];
 				$tokens     = ['--help'];
 				$parameters = [];
 			}
@@ -344,6 +335,21 @@ class Commands {
 			$this->renderException($e);
 			return 1;
 		}
+	}
+
+	/**
+	 * Lấy ra tham số đầu tiên không phải là tuỳ chọn (như "-n"), null nếu không có.
+	 */
+	protected function shiftArgument(array &$tokens): ?string {
+		foreach ($tokens as $i => $token) {
+			if ($token === '--') break;
+			if ($token === '' || $token[0] !== '-') {
+				array_splice($tokens, $i, 1);
+				return $token;
+			}
+		}
+
+		return null;
 	}
 
 	/*
